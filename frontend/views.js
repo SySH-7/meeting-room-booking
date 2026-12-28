@@ -35,8 +35,8 @@ const week = '日一二三四五六';
 const weekday = (day) => '星期' + week[new Date(day).getUTCDay()];
 export const photo = (r) =>
   `<span class="photo" style="--x:${(r.photo % 2) * 100}%;--y:${Math.floor(r.photo / 2) * 50}%" role="img" aria-label="${esc(r.name)}会议室示意图"></span>`;
-const location = (r) => esc(r.building) + ' ' + esc(r.id);
-const roomName = (r) => esc(r.name) + '会议室';
+const location = (r) => esc(r.building) + ' ' + esc(r.roomNo ?? r.id);
+const roomName = (r) => esc(r.name) + (r.roomNo ? '' : '会议室');
 const gearIcons = ['projector', 'presentation', 'video', 'monitor', 'wifi', 'mic-vocal'];
 export function monthView(month, day, now) {
   const first = month + '-01',
@@ -70,7 +70,7 @@ export function toolbar(s) {
         .join('')}</div>
     </div></div>
     <div class="line subbar"><div class="quick">
-      <label class="building">${icon('building-2')}<select aria-label="楼宇" id="building">${option('', '全部楼宇', !s.building) + [...new Set(s.rooms.map((r) => r.building))].map((b) => option(b, b, s.building === b)).join('')}</select>${icon('chevron-down')}</label>
+      <label class="building">${icon('building-2')}<select aria-label="位置" id="building">${option('', '全部位置', !s.building) + [...new Set(s.rooms.map((r) => r.building))].map((b) => option(b, b, s.building === b)).join('')}</select>${icon('chevron-down')}</label>
       <button data-do="favorite-filter" aria-pressed="${s.onlyFav}">${icon('heart')}仅看收藏</button>
       <span id="count" aria-live="polite"></span>
     </div><div class="legend"><span>可预订</span><span>已占用</span><span>已过期</span></div></div>
@@ -83,7 +83,11 @@ export function timeline(r, s, big = false) {
     .map((t) => {
       const end = t + policy.step;
       const busy = r.busy.find((b) => overlaps(b, { start: t, end }));
-      const reason = busy ? '已占用' : stamp(s.day, t) < s.now ? '已过期' : '可预订';
+      const reason = busy
+        ? '已占用'
+        : (r.states ? r.states.get(t) !== 'FREE' : stamp(s.day, t) <= s.now)
+          ? '已过期'
+          : '可预订';
       const index = focusable && reason === '可预订' ? 0 : -1;
       if (index === 0) focusable = false;
       if (big && busy) {
@@ -128,7 +132,7 @@ function roomRow(r, s, rank) {
       <div class="row-actions">${button('favorite', 'heart', fav ? '取消收藏' : '收藏会议室', `data-id="${esc(r.id)}" aria-pressed="${fav}"`)}
       <button class="primary book" data-do="book" data-id="${esc(r.id)}" ${!r.enabled || s.day < today(s.now) ? 'disabled' : ''}>预订</button></div></div>
       <div class="meta">${meta(r)}<span class="equipment">${r.equipment.map(esc).join('、')}</span></div>
-      ${rank >= 0 ? `<p class="reason">推荐 ${rank + 1}　${s.size ? '余 ' + (r.capacity - s.size) + ' 座' : '可容纳 ' + r.capacity + ' 人'}${s.needs.length ? '，配有' + s.needs.join('、') : ''}</p>` : ''}
+      ${rank >= 0 ? `<p class="reason">推荐 ${rank + 1}　${r.reason && s.size ? esc(r.reason) : s.size ? '余 ' + (r.capacity - s.size) + ' 座' : '可容纳 ' + r.capacity + ' 人'}${!(r.reason && s.size) && s.needs.length ? '，配有' + s.needs.map(esc).join('、') : ''}</p>` : ''}
     </div>${timeline(r, s)}</article>`;
 }
 function calendar(rooms, s) {
@@ -147,9 +151,9 @@ export function results(s) {
     (r) =>
       (!s.onlyFav || s.favs.includes(r.id)) &&
       (!s.building || r.building === s.building) &&
-      (r.name + '会议室' + r.building + r.id).toLowerCase().includes(s.query.trim().toLowerCase()) &&
+      (r.name + r.building + (r.roomNo ?? r.id)).toLowerCase().includes(s.query.trim().toLowerCase()) &&
       eligible(r, s) &&
-      (s.start == null || available(r, s)),
+      (s.start == null || (r.matches !== false && available(r, s))),
   );
   const picks = s.start == null ? [] : recommend(rooms, s);
   const sorted = picks.concat(rooms.filter((r) => !picks.includes(r)));
@@ -171,7 +175,7 @@ export function roomHead(r) {
 }
 export function details(r, s) {
   return `<div class="wide">${photo(r)}</div><div class="line"><h2>${roomName(r)}</h2>${roomStatus(r, s)}</div>
-    <div class="meta">${meta(r)}</div><h3>会议设备</h3><div class="gear">${r.equipment.map((f) => `<span>${icon(gearIcons[features.indexOf(f)])}${esc(f)}</span>`).join('')}</div>
+    <div class="meta">${meta(r)}</div><h3>会议设备</h3><div class="gear">${r.equipment.map((f) => `<span>${gearIcons[features.indexOf(f)] ? icon(gearIcons[features.indexOf(f)]) : ''}${esc(f)}</span>`).join('')}</div>
     <h3>${dateText(s.day)} · ${weekday(s.day)}</h3>${timeline(r, s)}
     <p class="muted">开放时间 08:00–22:00，每半小时为一个时段。</p>
     <button class="primary full" data-do="book" data-id="${esc(r.id)}" ${!r.enabled || s.day < today(s.now) ? 'disabled' : ''}>${r.enabled && s.day >= today(s.now) ? '预订会议室' : '暂不可预订'}</button>`;

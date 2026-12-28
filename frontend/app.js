@@ -1,4 +1,7 @@
-import { demoService as service } from './demo-service.js';
+import { apiService } from './api-service.js';
+const offline = new URLSearchParams(location.search).get('demo') === '1';
+const service = offline ? (await import('./demo-service.js')).demoService : apiService;
+const nowMs = service.now ?? Date.now;
 import {
   today,
   shiftDay,
@@ -58,7 +61,7 @@ let afterLogin,
   version = 0;
 const findRoom = (id) => s.rooms.find((r) => r.id === id);
 const findBooking = (id) => s.mine.find((b) => b.id === id);
-const favKey = () => 'huixu.favorites.' + (s.user?.id || 'guest');
+const favKey = () => (offline ? 'huixu.favorites.' : 'huixu.live.favorites.') + (s.user?.id || 'guest');
 const slotEnd = slots.slice(1).concat(policy.close);
 const printClock = (ms) =>
   new Date(ms).toLocaleTimeString('zh-CN', {
@@ -96,10 +99,11 @@ function setRange() {
     '结束时间',
   );
   $('#people').value = s.size || '';
-  $('#equipment').innerHTML = features
+  const devices = offline ? features : [...new Set(s.rooms.flatMap((r) => r.equipment).concat(s.needs))];
+  $('#equipment').innerHTML = devices
     .map(
       (f) =>
-        `<label><input type="checkbox" name="gear" value="${f}" ${s.needs.includes(f) ? 'checked' : ''}>${f}</label>`,
+        `<label><input type="checkbox" name="gear" value="${esc(f)}" ${s.needs.includes(f) ? 'checked' : ''}>${esc(f)}</label>`,
     )
     .join('');
 }
@@ -111,9 +115,11 @@ function list() {
   if ($('.calendar-wrap')) $('.calendar-wrap').scrollLeft = scroll;
 }
 function render() {
+  document.body.classList.remove('signed-out');
+  $('.demo').textContent = offline ? '本地演示' : s.user?.admin ? '管理员' : '普通用户';
   document.body.classList.toggle('mine', s.page === 'mine');
   $('#identity').innerHTML = s.user
-    ? `<span class="avatar">${esc(s.user.name.slice(-1))}</span>${esc(s.user.name)}${icon('chevron-down')}`
+    ? `<span class="avatar">${esc(s.user.name.split('_').at(-1).slice(0, 1).toUpperCase())}</span><span class="account-name">${esc(s.user.name)}</span>${icon('chevron-down')}`
     : `${icon('user-round')}登录`;
   $('nav [data-do="home"]').setAttribute('aria-current', s.page === 'rooms' ? 'page' : 'false');
   $('nav [data-do="mine"]').setAttribute('aria-current', s.page === 'mine' ? 'page' : 'false');
@@ -125,32 +131,70 @@ function render() {
   showMonth();
   list();
 }
-async function refresh() {
+function signedOut(message = '') {
+  ++version;
+  closePanel();
+  popup.replaceChildren();
+  panel.replaceChildren();
+  delete panel.dataset.record;
+  draft = afterLogin = null;
+  Object.assign(s, initialFilters, {
+    user: null,
+    mine: [],
+    rooms: [],
+    page: 'rooms',
+    favs: [],
+    recDay: '',
+    recStatus: '',
+  });
+  main.replaceChildren();
+  $('#identity').replaceChildren();
+  document.body.className = 'signed-out';
+  const form = $('#sign-in');
+  form.reset();
+  form.querySelector('.error').textContent = message;
+  form.querySelector('button').disabled = false;
+  setRange();
+}
+function handleError(error) {
+  if (!offline && error.code === 'AUTH') signedOut(s.user ? '登录已过期，请重新登录。' : '');
+  else if (document.body.classList.contains('signed-out')) signedOut(error.message);
+  else notify(error.message);
+}
+async function refresh(changes = {}) {
   const token = ++version;
-  const data = await service.snapshot(s.day);
-  if (token !== version) return;
-  Object.assign(s, data);
+  const previous = s.user?.id;
+  const next = { ...s, ...changes };
+  const data = await service.snapshot(next.day, next);
+  if (token !== version) return false;
+  if (previous && previous !== data.user?.id) {
+    signedOut('当前账号已切换，请重新登录。');
+    return false;
+  }
+  Object.assign(s, changes, data);
   if (!s.user) s.page = 'rooms';
+  if (!previous) setRange();
   s.favs = JSON.parse(localStorage.getItem(favKey()) || '[]');
   render();
+  return true;
 }
-function go(day) {
-  s.day = day;
-  s.month = day.slice(0, 7);
-  if (s.start != null && stamp(day, s.start) < Date.now()) {
-    s.start = s.end = null;
-    setRange();
-  }
-  return refresh();
+async function go(day) {
+  const changes = { day, month: day.slice(0, 7) };
+  const expired = s.start != null && stamp(day, s.start) <= nowMs();
+  if (expired) Object.assign(changes, { start: null, end: null });
+  const applied = await refresh(changes);
+  if (expired && applied) setRange();
+  return applied;
 }
 function reset() {
+  ++version;
   Object.assign(s, initialFilters);
   document.body.classList.remove('filters-open');
   setRange();
   $('.filters-error')?.remove();
   render();
 }
-function applyFilters() {
+async function applyFilters() {
   $('.filters-error')?.remove();
   const start = $('#from').value ? Number($('#from').value) : null;
   const end = $('#to').value ? Number($('#to').value) : null;
@@ -158,7 +202,7 @@ function applyFilters() {
     const msg =
       end == null || start == null
         ? '请选择完整的起止时间'
-        : timeError({ day: s.day, start, end }, Date.now());
+        : timeError({ day: s.day, start, end }, nowMs());
     if (msg) {
       $('.range').insertAdjacentHTML(
         'afterend',
@@ -167,17 +211,19 @@ function applyFilters() {
       return;
     }
   }
-  Object.assign(s, {
+  const changes = {
     start,
     end,
     size: Number($('#people').value),
     needs: [...document.querySelectorAll('[name=gear]:checked')].map((i) => i.value),
-  });
+  };
+  await refresh(changes);
   document.body.classList.remove('filters-open');
-  render();
+  $('.mobile-filter')?.setAttribute('aria-expanded', 'false');
   window.scrollTo(0, 0);
 }
 function auth(resume) {
+  if (!offline) return signedOut('请重新登录。');
   afterLogin = resume;
   dialog(
     popup,
@@ -204,14 +250,14 @@ function account() {
   dialog(
     popup,
     '当前账号',
-    `<p>${esc(s.user.name)}　普通用户 · ${esc(s.user.id)}</p><p class="muted">本地演示数据仅保存在当前浏览器中。</p><button class="outline full" data-do="logout">${icon('log-out')}退出登录</button>`,
+    `<p>${esc(s.user.name)}　${s.user.admin ? '管理员' : '普通用户'} · ${esc(s.user.id)}</p><p class="muted">${offline ? '本地演示数据仅保存在当前浏览器中。' : '退出后需重新登录才能访问会议室和个人预订。'}</p><button class="outline full" data-do="logout">${icon('log-out')}退出登录</button>`,
   );
 }
 function help() {
   dialog(
     popup,
     '预订说明',
-    `<h3>如何预订</h3><p>选择日期，点击可订时段或「预订」。指定时间、人数和设备后查找，可优先看到最多三间合适的会议室。</p><h3>取消与签到</h3><p>开始前且未签到时可取消。请在开始前 10 分钟至开始后 15 分钟内签到，超时将释放时段。</p><h3>关于本地演示</h3><p>时间按北京时间显示。房间和图片仅作示意，预订保存在本浏览器，未连接学校或正式服务。请勿输入个人信息。</p>`,
+    `<h3>如何预订</h3><p>选择日期，点击可订时段或「预订」。指定时间、人数和设备后查找，可优先看到最多三间合适的会议室。</p><h3>取消与签到</h3><p>开始前且未签到时可取消。请在开始前 10 分钟至开始后 15 分钟内签到，超时将释放时段。</p><h3>时间和数据</h3><p>时间按北京时间显示，会议室图片仅作示意。${offline ? '当前为离线演示，预订仅保存在本浏览器。' : '可用性以服务端提交结果为准。'}</p>`,
   );
 }
 
@@ -219,7 +265,7 @@ async function newDraft(id, start, copy) {
   delete panel.dataset.record;
   let r = findRoom(id);
   if (!r?.enabled) return notify('这间会议室已停用');
-  const now = Date.now();
+  const now = nowMs();
 
   let day = s.day;
   let at = start ?? s.start;
@@ -229,10 +275,10 @@ async function newDraft(id, start, copy) {
     if (day !== s.day) r = (await service.snapshot(day)).rooms.find((room) => room.id === id);
   }
   function firstFree() {
-    return slots.find((t) => stamp(day, t) >= now && available(r, { start: t, end: t + policy.step }));
+    return slots.find((t) => stamp(day, t) > now && available(r, { start: t, end: t + policy.step }));
   }
   if (at == null) at = firstFree();
-  if (at == null || stamp(day, at) < now) {
+  if (at == null || stamp(day, at) <= now) {
     return dialog(
       panel,
       '当天已无可订时段',
@@ -263,7 +309,7 @@ function bookingScreen() {
     '预订会议室',
     `${roomHead(r)}
     <form id="booking">
-      <label>会议主题<input type="text" name="title" maxlength="60" placeholder="请输入会议主题" value="${esc(d.title)}" required></label>
+      <label>会议主题<input type="text" name="title" maxlength="${offline ? 60 : 120}" placeholder="请输入会议主题" value="${esc(d.title)}" required></label>
       <label>预订日期<input type="date" name="day" min="${today()}" value="${d.day}" required></label>
       <div class="pair"><label>开始时间<select name="start">${timeOptions(slots, d.start)}</select></label>
       <label>结束时间<select name="end">${timeOptions(
@@ -287,7 +333,7 @@ async function submitBooking(form) {
     size: +data.get('size'),
   });
   const err = form.querySelector('.error');
-  const msg = timeError(draft, Date.now());
+  const msg = timeError(draft, nowMs());
   if (!draft.title || msg) return showError(err, !draft.title ? '请填写会议主题' : msg);
   if (!s.user)
     return auth(() => {
@@ -295,6 +341,7 @@ async function submitBooking(form) {
       notify('登录成功，请确认预订信息');
     });
   const submit = form.querySelector('[type=submit]');
+  if (submit.disabled) return;
   submit.disabled = true;
   const req = { ...draft };
   try {
@@ -303,20 +350,24 @@ async function submitBooking(form) {
       await refresh();
       return notify('已预订 ' + saved.id);
     }
-    await go(req.day);
-    record(saved.id, true);
+    try {
+      if (await go(req.day)) record(saved.id, true);
+    } catch (error) {
+      closePanel();
+      if (error.code === 'AUTH') return handleError(error);
+      notify('预订已成功，编号 ' + saved.id + '。刷新失败，请稍后查看我的预订。');
+    }
   } catch (e) {
     if (e.code === 'AUTH') return auth(bookingScreen);
     if (e.code !== 'CONFLICT') return showError(err, e.message);
-    const snap = await service.snapshot(req.day);
-    const alternatives = recommend(snap.rooms, req);
-    await refresh();
+    const alternatives = e.alternatives ?? recommend((await service.snapshot(req.day)).rooms, req);
+    if (!(await refresh()) || !form.isConnected) return;
     form.querySelector('#options').innerHTML = alternatives.length
       ? '<h3>同一时段的其他会议室</h3>' +
         alternatives
           .map(
             (r) =>
-              `<button type="button" class="alt" data-do="alternative" data-id="${esc(r.id)}">${esc(r.name)} · ${esc(r.id)}　余 ${r.capacity - req.size} 座 ${icon('arrow-right')}</button>`,
+              `<button type="button" class="alt" data-do="alternative" data-id="${esc(r.id)}">${esc(r.name)} · ${esc(r.roomNo ?? r.id)}　余 ${r.capacity - req.size} 座 ${icon('arrow-right')}</button>`,
           )
           .join('')
       : '<p>同一时段没有满足条件的会议室，请调整时间。</p>';
@@ -342,6 +393,7 @@ function record(id, success = false) {
       ['参会人数', b.size + ' 人'],
       ['预订人', s.user.name],
       ['签到时间', b.checkedAt && printClock(b.checkedAt)],
+      ['取消时间', b.cancelledAt && printClock(b.cancelledAt)],
       ['释放时间', b.releasedAt && printClock(b.releasedAt)],
       ['原因', b.reason],
     ]
@@ -368,6 +420,7 @@ async function changeBooking(id, action) {
     notify(action === 'checkin' ? '签到成功' : '已取消预订，时段已释放');
   } catch (e) {
     closePanel();
+    if (e.code === 'AUTH') return handleError(e);
     notify(e.message);
   }
   await refresh();
@@ -454,6 +507,10 @@ const actions = {
   },
   logout: async () => {
     await service.logout();
+    if (!offline) {
+      signedOut();
+      return;
+    }
     closePanel();
     panel.replaceChildren();
     popup.replaceChildren();
@@ -477,7 +534,7 @@ document.addEventListener('click', async (event) => {
   try {
     await actions[btn.dataset.do](btn.dataset.id, btn);
   } catch (error) {
-    notify(error.message);
+    handleError(error);
   }
 });
 document.addEventListener('input', (e) => {
@@ -522,7 +579,20 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const form = e.target;
   try {
-    if (form.id === 'filters') applyFilters();
+    if (form.id === 'filters') await applyFilters();
+    if (form.id === 'sign-in') {
+      const submit = form.querySelector('button');
+      if (submit.disabled) return;
+      submit.disabled = true;
+      form.querySelector('.error').textContent = '';
+      try {
+        await service.login(form.elements.account.value.trim(), form.elements.password.value);
+        form.reset();
+        await go(today(nowMs()));
+      } finally {
+        submit.disabled = false;
+      }
+    }
     if (form.id === 'booking') await submitBooking(form);
     if (form.id === 'login') {
       const { account, password } = form.elements;
@@ -534,6 +604,7 @@ document.addEventListener('submit', async (e) => {
       afterLogin = null;
     }
   } catch (error) {
+    if (error.code === 'AUTH') return handleError(error);
     const el = form.querySelector('.error');
     if (el) showError(el, error.message);
     else notify(error.message);
@@ -562,20 +633,27 @@ document.addEventListener('keydown', (e) => {
   row[next].focus();
 });
 function updateClock() {
-  if (document.hidden || !s.rooms.length) return;
-  const now = Date.now();
-  if (s.page === 'mine' && document.activeElement?.matches('input,select')) return;
+  if (document.hidden || (!s.user && !offline) || document.body.classList.contains('signed-out')) return;
+  const now = nowMs();
+
+  if (s.start != null && stamp(s.day, s.start) <= now) {
+    go(s.day).catch(handleError);
+    return;
+  }
   const token = version;
   service
-    .snapshot(s.day)
+    .snapshot(s.day, s)
     .then((data) => {
       if (token !== version) return;
+      if (!offline && s.user?.id !== data.user.id) return signedOut('当前账号已切换，请重新登录。');
       if (panel.open && panel.dataset.record && panel.querySelector('dl')) {
         const curr = findBooking(panel.dataset.record);
+        const latest = data.mine.find((b) => b.id === panel.dataset.record);
         if (
           curr &&
-          (curr.status !== data.mine.find((b) => b.id === curr.id)?.status ||
-            checkable(curr, s.now) !== checkable(curr, now) ||
+          (curr.status !== latest?.status ||
+            curr.canCancel !== latest?.canCancel ||
+            checkable(curr, s.now) !== checkable(latest ?? curr, now) ||
             (s.now < stamp(curr.day, curr.start) && now >= stamp(curr.day, curr.start)))
         ) {
           Object.assign(s, data);
@@ -583,20 +661,21 @@ function updateClock() {
         }
       }
       Object.assign(s, data);
-      if (s.page === 'mine') main.innerHTML = records(s);
-      else if (!document.activeElement?.closest('#results')) list();
+      if (s.page === 'mine') {
+        if (!document.activeElement?.matches('input,select')) main.innerHTML = records(s);
+      } else if (!document.activeElement?.closest('#results')) list();
     })
-    .catch((e) => notify(e.message));
+    .catch((error) => {
+      if (token === version) handleError(error);
+    });
 }
 for (const el of document.querySelectorAll('[data-icon]')) el.outerHTML = icon(el.dataset.icon);
-$('.brand').addEventListener('click', (e) => {
+$('a.brand').addEventListener('click', (e) => {
   e.preventDefault();
-  actions.home();
+  actions.home().catch(handleError);
 });
 setRange();
-refresh().catch(() => {
-  main.innerHTML = '<p role="alert">载入失败，请允许本地存储后刷新页面。</p>';
-});
+refresh().catch(handleError);
 window.addEventListener('storage', updateClock);
 document.addEventListener('visibilitychange', updateClock);
 setInterval(updateClock, 30000);

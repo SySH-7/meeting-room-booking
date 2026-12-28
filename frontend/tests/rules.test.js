@@ -50,7 +50,8 @@ test('预订限于合法日期、开放时间和未过期的完整时段', () =>
   }
   assert.ok(timeError({ ...booking, day: '2026-02-30' }, clock(420)));
   assert.ok(timeError(booking, clock(840) + 1));
-  assert.equal(timeError(booking, clock(840)), '');
+  assert.ok(timeError(booking, clock(840)));
+  assert.equal(timeError(booking, clock(840) - 1), '');
   assert.equal(timeError({ day, start: 1290, end: 1320 }, clock(480)), '');
 });
 test('8 人投影仪需求排除容量不足、缺设备、停用和部分占用的房间', () => {
