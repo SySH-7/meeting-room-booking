@@ -35,8 +35,8 @@ const week = '日一二三四五六';
 const weekday = (day) => '星期' + week[new Date(day).getUTCDay()];
 export const photo = (r) =>
   `<span class="photo" style="--x:${(r.photo % 2) * 100}%;--y:${Math.floor(r.photo / 2) * 50}%" role="img" aria-label="${esc(r.name)}会议室示意图"></span>`;
-const location = (r) => esc(r.building) + ' ' + esc(r.id);
-const roomName = (r) => esc(r.name) + '会议室';
+const location = (r) => esc(r.location || r.building) + ' ' + esc(r.code || r.id);
+const roomName = (r) => esc(r.code ? r.name : r.name + '会议室');
 const gearIcons = ['projector', 'presentation', 'video', 'monitor', 'wifi', 'mic-vocal'];
 export function monthView(month, day, now) {
   const first = month + '-01',
@@ -70,7 +70,7 @@ export function toolbar(s) {
         .join('')}</div>
     </div></div>
     <div class="line subbar"><div class="quick">
-      <label class="building">${icon('building-2')}<select aria-label="楼宇" id="building">${option('', '全部楼宇', !s.building) + [...new Set(s.rooms.map((r) => r.building))].map((b) => option(b, b, s.building === b)).join('')}</select>${icon('chevron-down')}</label>
+      <label class="building">${icon('building-2')}<select aria-label="楼宇" id="building">${option('', '全部楼宇', !s.building) + [...new Set(s.rooms.map((r) => r.building).filter(Boolean))].map((b) => option(b, b, s.building === b)).join('')}</select>${icon('chevron-down')}</label>
       <button data-do="favorite-filter" aria-pressed="${s.onlyFav}">${icon('heart')}仅看收藏</button>
       <span id="count" aria-live="polite"></span>
     </div><div class="legend"><span>可预订</span><span>已占用</span><span>已过期</span></div></div>
@@ -147,7 +147,7 @@ export function results(s) {
     (r) =>
       (!s.onlyFav || s.favs.includes(r.id)) &&
       (!s.building || r.building === s.building) &&
-      (r.name + '会议室' + r.building + r.id).toLowerCase().includes(s.query.trim().toLowerCase()) &&
+      (r.name + '会议室' + r.building + (r.location || '') + (r.code || r.id)).toLowerCase().includes(s.query.trim().toLowerCase()) &&
       eligible(r, s) &&
       (s.start == null || available(r, s)),
   );
@@ -171,7 +171,7 @@ export function roomHead(r) {
 }
 export function details(r, s) {
   return `<div class="wide">${photo(r)}</div><div class="line"><h2>${roomName(r)}</h2>${roomStatus(r, s)}</div>
-    <div class="meta">${meta(r)}</div><h3>会议设备</h3><div class="gear">${r.equipment.map((f) => `<span>${icon(gearIcons[features.indexOf(f)])}${esc(f)}</span>`).join('')}</div>
+    <div class="meta">${meta(r)}</div><h3>会议设备</h3><div class="gear">${r.equipment.map((f) => `<span>${icon(gearIcons[features.indexOf(f)] || 'settings')}${esc(f)}</span>`).join('')}</div>
     <h3>${dateText(s.day)} · ${weekday(s.day)}</h3>${timeline(r, s)}
     <p class="muted">开放时间 08:00–22:00，每半小时为一个时段。</p>
     <button class="primary full" data-do="book" data-id="${esc(r.id)}" ${!r.enabled || s.day < today(s.now) ? 'disabled' : ''}>${r.enabled && s.day >= today(s.now) ? '预订会议室' : '暂不可预订'}</button>`;
@@ -180,8 +180,8 @@ export function recordActions(b, now) {
   const action = (name, title, style) =>
     `<button data-do="${name}" data-id="${esc(b.id)}" class="${style}">${title}</button>`;
   return (
-    (cancellable(b, now) ? action('cancel', '取消预订', 'outline') : '') +
-    (checkable(b, now) ? action('checkin', '立即签到', 'primary') : '') +
+    ((b.canCancel ?? cancellable(b, now)) ? action('cancel', '取消预订', 'outline') : '') +
+    ((b.canCheckIn ?? checkable(b, now)) ? action('checkin', '立即签到', 'primary') : '') +
     (!isActive(b) ? action('again', '再次预订', 'outline') : '')
   );
 }

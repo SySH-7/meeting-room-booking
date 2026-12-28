@@ -64,6 +64,6 @@ export function eligible(room, criteria) {
 export function recommend(rooms, criteria) {
   return rooms
     .filter((r) => eligible(r, criteria) && available(r, criteria))
-    .sort((a, b) => a.capacity - b.capacity || a.id.localeCompare(b.id))
+    .sort((a, b) => a.capacity - b.capacity || (a.code || a.id).localeCompare(b.code || b.id))
     .slice(0, 3);
 }

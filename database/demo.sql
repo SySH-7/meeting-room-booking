@@ -46,28 +46,28 @@ SET @demo_future = TIMESTAMP(@demo_today + INTERVAL 1 DAY, '06:00:00');
 
 INSERT INTO booking (
     room_id, user_id, request_key, subject, attendee_count, start_at, end_at, status,
-    check_in_opens_at, check_in_deadline_at, checked_in_at, cancelled_at, released_at,
+    check_in_opens_at, check_in_deadline_at, checked_in_at, cancelled_at, cancelled_by, released_at,
     status_reason, created_at, updated_at
 )
 VALUES
     (@demo_room_10, @demo_alice, 'demo-upcoming', '演示：待举行的讨论会', 8,
         @demo_future, @demo_future + INTERVAL 2 HOUR, 'BOOKED',
         @demo_future - INTERVAL 10 MINUTE, @demo_future + INTERVAL 15 MINUTE,
-        NULL, NULL, NULL, NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)),
+        NULL, NULL, NULL, NULL, NULL, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)),
     (@demo_room_30, @demo_alice, 'demo-cancelled', '演示：已取消的讨论会', 12,
         @demo_past, @demo_past + INTERVAL 2 HOUR, 'CANCELLED',
         @demo_past - INTERVAL 10 MINUTE, @demo_past + INTERVAL 15 MINUTE,
-        NULL, @demo_past - INTERVAL 1 HOUR, NULL, '会议计划取消',
+        NULL, @demo_past - INTERVAL 1 HOUR, @demo_alice, NULL, '会议计划取消',
         @demo_past - INTERVAL 1 DAY, @demo_past - INTERVAL 1 HOUR),
     (@demo_room_10, @demo_bob, 'demo-released', '演示：超时未签到的讨论会', 8,
         @demo_past, @demo_past + INTERVAL 2 HOUR, 'RELEASED',
         @demo_past - INTERVAL 10 MINUTE, @demo_past + INTERVAL 15 MINUTE,
-        NULL, NULL, @demo_past + INTERVAL 15 MINUTE, '未在签到截止前确认使用',
+        NULL, NULL, NULL, @demo_past + INTERVAL 15 MINUTE, '未在签到截止前确认使用',
         @demo_past - INTERVAL 1 DAY, @demo_past + INTERVAL 15 MINUTE),
     (@demo_room_30, @demo_bob, 'demo-completed', '演示：签到后已结束的讨论会', 12,
         @demo_past, @demo_past + INTERVAL 2 HOUR, 'COMPLETED',
         @demo_past - INTERVAL 10 MINUTE, @demo_past + INTERVAL 15 MINUTE,
-        @demo_past + INTERVAL 5 MINUTE, NULL, NULL, NULL,
+        @demo_past + INTERVAL 5 MINUTE, NULL, NULL, NULL, NULL,
         @demo_past - INTERVAL 1 DAY, @demo_past + INTERVAL 2 HOUR)
 ON DUPLICATE KEY UPDATE id = booking.id;
 
@@ -79,7 +79,7 @@ WHERE (b.user_id = @demo_alice AND b.request_key = 'demo-upcoming')
     OR (b.user_id = @demo_bob AND b.request_key = 'demo-released')
 ON DUPLICATE KEY UPDATE booking_id = booking_equipment.booking_id;
 
--- 为演示预订补齐创建和各自的签到、取消、释放日志。同一预订的同类演示事件只写一次。
+-- 新数据沿用服务端日志代码。重跑时也识别初版已有的日志代码。
 INSERT INTO operation_log (actor_user_id, action, target_type, target_id, result, reason, occurred_at)
 WITH demo_bookings AS (
     SELECT id, user_id, status_reason, created_at, checked_in_at, cancelled_at, released_at
@@ -87,21 +87,22 @@ WITH demo_bookings AS (
     WHERE (user_id = @demo_alice AND request_key IN ('demo-upcoming', 'demo-cancelled'))
         OR (user_id = @demo_bob AND request_key IN ('demo-released', 'demo-completed'))
 ), demo_events AS (
-    SELECT id, user_id AS actor, 'CREATE_BOOKING' AS action, NULL AS reason, created_at AS occurred_at
+    SELECT id, user_id AS actor, 'CREATE' AS action, 'CREATE_BOOKING' AS old_action,
+        NULL AS reason, created_at AS occurred_at
     FROM demo_bookings
     UNION ALL
-    SELECT id, user_id, 'CHECK_IN', NULL, checked_in_at FROM demo_bookings WHERE checked_in_at IS NOT NULL
+    SELECT id, user_id, 'CHECK_IN', 'CHECK_IN', NULL, checked_in_at FROM demo_bookings WHERE checked_in_at IS NOT NULL
     UNION ALL
-    SELECT id, user_id, 'CANCEL_BOOKING', status_reason, cancelled_at FROM demo_bookings WHERE cancelled_at IS NOT NULL
+    SELECT id, user_id, 'CANCEL', 'CANCEL_BOOKING', status_reason, cancelled_at FROM demo_bookings WHERE cancelled_at IS NOT NULL
     UNION ALL
-    SELECT id, NULL, 'AUTO_RELEASE', status_reason, released_at FROM demo_bookings WHERE released_at IS NOT NULL
+    SELECT id, NULL, 'RELEASE', 'AUTO_RELEASE', status_reason, released_at FROM demo_bookings WHERE released_at IS NOT NULL
 )
 SELECT e.actor, e.action, 'BOOKING', e.id, 'SUCCESS', e.reason, e.occurred_at
 FROM demo_events AS e
 WHERE NOT EXISTS (
     SELECT 1
     FROM operation_log AS l
-    WHERE l.target_type = 'BOOKING' AND l.target_id = e.id AND l.action = e.action AND l.result = 'SUCCESS'
+    WHERE l.target_type = 'BOOKING' AND l.target_id = e.id AND l.action IN (e.action, e.old_action) AND l.result = 'SUCCESS'
 );
 
 COMMIT;

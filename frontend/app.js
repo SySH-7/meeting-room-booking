@@ -1,4 +1,5 @@
-import { demoService as service } from './demo-service.js';
+import { demoService } from './demo-service.js';
+import { apiService } from './api-service.js';
 import {
   today,
   shiftDay,
@@ -10,7 +11,6 @@ import {
   recommend,
   timeError,
   available,
-  checkable,
 } from './rules.js';
 import {
   icon,
@@ -25,8 +25,10 @@ import {
   records,
   recordActions,
   recordStatus,
+  empty,
 } from './views.js';
 
+const service = new URLSearchParams(location.search).get('demo') === '1' ? demoService : apiService;
 const $ = (selector) => document.querySelector(selector);
 const panel = $('#panel'),
   popup = $('#popup'),
@@ -96,14 +98,23 @@ function setRange() {
     '结束时间',
   );
   $('#people').value = s.size || '';
-  $('#equipment').innerHTML = features
+  renderEquipment();
+}
+function renderEquipment() {
+  const options = service.demo ? features : [...new Set(s.rooms.flatMap((r) => r.equipment).concat(s.needs))];
+  $('#equipment').innerHTML = options
     .map(
       (f) =>
-        `<label><input type="checkbox" name="gear" value="${f}" ${s.needs.includes(f) ? 'checked' : ''}>${f}</label>`,
+        `<label><input type="checkbox" name="gear" value="${esc(f)}" ${s.needs.includes(f) ? 'checked' : ''}>${esc(f)}</label>`,
     )
     .join('');
 }
 function list() {
+  if (!service.demo && !s.user) {
+    $('#count').textContent = '';
+    $('#results').innerHTML = empty('登录后查看会议室', '登录后可以查询可用时段、提交预订和签到。', 'account', '登录');
+    return;
+  }
   const { output, count } = results(s);
   const scroll = $('.calendar-wrap')?.scrollLeft || 0;
   $('#results').innerHTML = output;
@@ -132,6 +143,7 @@ async function refresh() {
   Object.assign(s, data);
   if (!s.user) s.page = 'rooms';
   s.favs = JSON.parse(localStorage.getItem(favKey()) || '[]');
+  renderEquipment();
   render();
 }
 function go(day) {
@@ -183,11 +195,11 @@ function auth(resume) {
     popup,
     '登录会序',
     `<form id="login">
-    <label>账号<input autocomplete="username" name="account" placeholder="输入演示账号" required autofocus></label>
-    <label>密码<input autocomplete="current-password" name="password" type="password" placeholder="输入演示密码" required></label>
+    <label>账号<input autocomplete="username" name="account" placeholder="输入账号" required autofocus></label>
+    <label>密码<input autocomplete="current-password" name="password" type="password" placeholder="输入密码" required></label>
     <p role="alert" class="error"></p>
     <button class="primary full">登录</button>
-    <div class="demo-accounts"><strong>本地演示账号</strong><p>密码均为 demo，请勿输入真实凭据。</p><div class="line"><button type="button" data-do="demo" data-id="demo1" class="outline">陈林 · demo1</button><button type="button" data-do="demo" data-id="demo2" class="outline">李悦 · demo2</button></div></div>
+    ${service.demo ? '<div class="demo-accounts"><strong>本地演示账号</strong><p>密码均为 demo，请勿输入真实凭据。</p><div class="line"><button type="button" data-do="demo" data-id="demo1" class="outline">陈林 · demo1</button><button type="button" data-do="demo" data-id="demo2" class="outline">李悦 · demo2</button></div></div>' : ''}
     </form>`,
   );
 }
@@ -204,14 +216,14 @@ function account() {
   dialog(
     popup,
     '当前账号',
-    `<p>${esc(s.user.name)}　普通用户 · ${esc(s.user.id)}</p><p class="muted">本地演示数据仅保存在当前浏览器中。</p><button class="outline full" data-do="logout">${icon('log-out')}退出登录</button>`,
+    `<p>${esc(s.user.name)}　${s.user.role === 'ADMIN' ? '管理员' : '普通用户'}</p>${service.demo ? '<p class="muted">演示数据保存在当前浏览器中。</p>' : ''}<button class="outline full" data-do="logout">${icon('log-out')}退出登录</button>`,
   );
 }
 function help() {
   dialog(
     popup,
     '预订说明',
-    `<h3>如何预订</h3><p>选择日期，点击可订时段或「预订」。指定时间、人数和设备后查找，可优先看到最多三间合适的会议室。</p><h3>取消与签到</h3><p>开始前且未签到时可取消。请在开始前 10 分钟至开始后 15 分钟内签到，超时将释放时段。</p><h3>关于本地演示</h3><p>时间按北京时间显示。房间和图片仅作示意，预订保存在本浏览器，未连接学校或正式服务。请勿输入个人信息。</p>`,
+    `<h3>如何预订</h3><p>选择日期，点击可订时段或「预订」。指定时间、人数和设备后查找，可优先看到最多三间合适的会议室。</p><h3>取消与签到</h3><p>时间按北京时间显示。开始前且未签到时可取消。请在开始前 10 分钟至开始后 15 分钟内签到，超时将释放时段。</p>${service.demo ? '<h3>关于本地演示</h3><p>演示房间和预约保存在本浏览器，请勿输入真实凭据。</p>' : ''}`,
   );
 }
 
@@ -308,15 +320,14 @@ async function submitBooking(form) {
   } catch (e) {
     if (e.code === 'AUTH') return auth(bookingScreen);
     if (e.code !== 'CONFLICT') return showError(err, e.message);
-    const snap = await service.snapshot(req.day);
-    const alternatives = recommend(snap.rooms, req);
+    const alternatives = e.alternatives ?? recommend((await service.snapshot(req.day)).rooms, req);
     await refresh();
     form.querySelector('#options').innerHTML = alternatives.length
       ? '<h3>同一时段的其他会议室</h3>' +
         alternatives
           .map(
             (r) =>
-              `<button type="button" class="alt" data-do="alternative" data-id="${esc(r.id)}">${esc(r.name)} · ${esc(r.id)}　余 ${r.capacity - req.size} 座 ${icon('arrow-right')}</button>`,
+              `<button type="button" class="alt" data-do="alternative" data-id="${esc(r.id)}">${esc(r.name)} · ${esc(r.code || r.id)}　余 ${r.capacity - req.size} 座 ${icon('arrow-right')}</button>`,
           )
           .join('')
       : '<p>同一时段没有满足条件的会议室，请调整时间。</p>';
@@ -330,6 +341,8 @@ function record(id, success = false) {
   const b = findBooking(id);
   if (!b) return notify('未找到预订记录');
   const r = findRoom(b.roomId);
+  const opens = b.checkInOpensAt ? printClock(b.checkInOpensAt) : service.demo ? time(b.start - policy.early) : null;
+  const deadline = b.checkInDeadlineAt ? printClock(b.checkInDeadlineAt) : service.demo ? time(b.start + policy.late) : null;
   dialog(
     panel,
     success ? '预订成功' : '预订详情',
@@ -348,7 +361,7 @@ function record(id, success = false) {
       .filter(([, value]) => value)
       .map(([key, v]) => `<dt>${key}</dt><dd>${esc(v)}</dd>`)
       .join('')}</dl>
-    ${b.status === 'booked' ? `<p class="muted">签到时间为 ${time(b.start - policy.early)} 至 ${time(b.start + policy.late)} 前，超时将自动释放。</p>` : ''}
+    ${b.status === 'booked' && opens && deadline ? `<p class="muted">签到时间为 ${opens} 至 ${deadline} 前，超时将自动释放。</p>` : ''}
     <div class="record-actions">${recordActions(b, s.now)}${success ? '<button class="primary" data-do="mine">查看我的预订</button>' : ''}</div>`,
   );
   panel.dataset.record = id;
@@ -570,19 +583,21 @@ function updateClock() {
     .snapshot(s.day)
     .then((data) => {
       if (token !== version) return;
-      if (panel.open && panel.dataset.record && panel.querySelector('dl')) {
-        const curr = findBooking(panel.dataset.record);
-        if (
-          curr &&
-          (curr.status !== data.mine.find((b) => b.id === curr.id)?.status ||
-            checkable(curr, s.now) !== checkable(curr, now) ||
-            (s.now < stamp(curr.day, curr.start) && now >= stamp(curr.day, curr.start)))
-        ) {
-          Object.assign(s, data);
-          record(curr.id);
-        }
+      if (s.user && !data.user) {
+        closePanel();
+        Object.assign(s, data, { page: 'rooms', favs: [] });
+        render();
+        notify('会话已失效，请重新登录');
+        return;
       }
+      const current = panel.open && panel.dataset.record ? findBooking(panel.dataset.record) : null;
+      const updated = current && data.mine.find((b) => b.id === current.id);
+      const repaintRecord = updated && (current.status !== updated.status ||
+        current.canCheckIn !== updated.canCheckIn || current.canCancel !== updated.canCancel ||
+        (service.demo && now >= stamp(current.day, current.start - policy.early) && s.now < stamp(current.day, current.start - policy.early)) ||
+        (service.demo && now >= stamp(current.day, current.start) && s.now < stamp(current.day, current.start)));
       Object.assign(s, data);
+      if (repaintRecord) record(current.id);
       if (s.page === 'mine') main.innerHTML = records(s);
       else if (!document.activeElement?.closest('#results')) list();
     })
@@ -594,9 +609,8 @@ $('.brand').addEventListener('click', (e) => {
   actions.home();
 });
 setRange();
-refresh().catch(() => {
-  main.innerHTML = '<p role="alert">载入失败，请允许本地存储后刷新页面。</p>';
-});
+if (!service.demo) $('.demo').remove();
+refresh().catch((e) => { main.innerHTML = '<p role="alert">' + esc(e.message) + '</p>'; });
 window.addEventListener('storage', updateClock);
 document.addEventListener('visibilitychange', updateClock);
 setInterval(updateClock, 30000);
