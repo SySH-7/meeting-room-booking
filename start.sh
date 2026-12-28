@@ -56,4 +56,4 @@ printf '\n'
 echo "Starting http://127.0.0.1:8080/ (Ctrl+C to stop)."
 DB_URL='jdbc:mysql://127.0.0.1:3306/meeting_room_booking_demo?connectionTimeZone=UTC&characterEncoding=UTF-8' \
 DB_USER="$app_user" DB_PASSWORD="$app_password" \
-java -jar backend/target/booking-1.2.0.jar --server.address=127.0.0.1
+java -jar backend/target/booking-1.3.0.jar --server.address=127.0.0.1

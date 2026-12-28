@@ -80,7 +80,8 @@ class MySqlApiTest {
         if (cookie != null) request.header("Cookie", cookie);
         if (body != null) {
             request.header("X-Requested-With", "XMLHttpRequest").header("Content-Type", "application/json")
-                   .POST(HttpRequest.BodyPublishers.ofString(body));
+                   .method(path.matches("admin/(users|rooms)/[0-9]+") ? "PUT" : "POST",
+                           HttpRequest.BodyPublishers.ofString(body));
         }
         return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
@@ -290,6 +291,137 @@ class MySqlApiTest {
             }
             System.out.printf("30 users, max search %.1f ms, max create %.1f ms%n",
                     maxQuery / 1e6, maxCreate / 1e6);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void administrationAndRevocation() throws Exception {
+        for (String path : List.of("rooms","users","bookings","logs","stats")) {
+            expect(401, null, "admin/" + path, null);
+            expect(403, a, "admin/" + path, null);
+        }
+        String demote = "{\"role\":\"USER\",\"enabled\":true}";
+        String disable = "{\"role\":\"USER\",\"enabled\":false}";
+        assertEquals("LAST_ADMIN", expect(409, admin, "admin/users/1", demote).get("code").asText());
+        expect(409, admin, "admin/users/1", disable);
+        String body = json.writeValueAsString(Map.of("username","test34","displayName","新增账号",
+                "password",password,"role","USER"));
+        expect(403, a, "admin/users", body);
+        long id = expect(201, admin, "admin/users", body).asLong();
+        expect(409, admin, "admin/users", body.replace("test34","TEST34"));
+        var users = expect(200, admin, "admin/users", null).toString();
+        assertFalse(users.contains(password) || users.contains("hash") || users.contains("$2a$"));
+        var cookie = login(34);
+        String path = "admin/users/" + id;
+        expect(204, admin, path, disable);
+        expect(401, cookie, "auth/me", null);
+        expect(401, null, "auth/login", json.writeValueAsString(Map.of("username","test34","password",password)));
+        expect(204, admin, path, demote);
+        expect(401, cookie, "auth/me", null);
+        cookie = login(34);
+        expect(204, admin, path, "{\"role\":\"ADMIN\",\"enabled\":true}");
+        expect(401, cookie, "auth/me", null);
+        cookie = login(34);
+        expect(200, cookie, "admin/users", null);
+        expect(204, admin, path, demote);
+        expect(401, cookie, "admin/users", null);
+        assertEquals(4, db.queryForObject("""
+                SELECT COUNT(*) FROM operation_log WHERE action='UPDATE_USER' AND target_id=? AND result='SUCCESS'
+                """, Integer.class, id));
+    }
+
+    @Test
+    void roomChangesProtectBookings() throws Exception {
+        String room = """
+                {"roomNo":"X6","name":"新会议室","location":"北区","capacity":10,"enabled":true,"equipmentIds":[1]}
+                """;
+        expect(400, admin, "admin/rooms", room.replace(":10",":0"));
+        expect(400, admin, "admin/rooms", room.replace("[1]","[9999]"));
+        int id = expect(201, admin, "admin/rooms", room).asInt();
+        expect(409, admin, "admin/rooms", room);
+        String path = "admin/rooms/" + id;
+        assertEquals(1, expect(200, admin, "admin/rooms", null).at("/assignments/" + id + "/0").asInt());
+        String request = input(id, "27T08:00", "27T09:00");
+        long booking = expect(201, a, "bookings", request).get("id").asLong();
+        for (String edit : List.of(room.replace("true","false"),room.replace("[1]","[]"),room.replace(":10",":7"))) {
+            assertTrue(expect(409, admin, path, edit).get("message").asText().contains(String.valueOf(booking)));
+        }
+        expect(409, admin, "admin/users/2", "{\"role\":\"USER\",\"enabled\":false}");
+        expect(204, admin, path, room.replace(":10",":8"));
+        expect(204, admin, "admin/bookings/" + booking + "/cancel", "{\"reason\":\"检修\"}");
+        expect(204, admin, path, room.replace("true","false"));
+        expect(400, b, "bookings", request);
+        expect(204, admin, path, room);
+        long second = expect(201, b, "bookings", request).get("id").asLong();
+        String range = "?from=2030-05-27&to=2030-05-27&roomId=" + id;
+        var rows = expect(200, admin, "admin/bookings" + range + "&status=CANCELLED&applicant=test1", null);
+        assertEquals(1, rows.size());
+        assertEquals("test0", rows.at("/0/cancelledBy").asText());
+        assertEquals("检修", rows.at("/0/booking/reason").asText());
+        var counts = expect(200, admin, "admin/stats" + range, null).get(0);
+        assertEquals(2, counts.get("total").asInt());
+        assertEquals(1, counts.get("cancelled").asInt());
+        assertEquals(0, counts.get("released").asInt());
+        var logs = expect(200, admin, "admin/logs?from=2030-05-20&to=2030-05-20&action=ADMIN_CANCEL&bookingId=" + booking, null);
+        assertEquals(1, logs.size());
+        assertEquals("test0", logs.at("/0/actor").asText());
+        // 恢复可推荐的房间集合，避免影响其他用例的候选数。
+        expect(204, b, "bookings/" + second + "/cancel", "");
+        expect(204, admin, path, room.replace("true","false"));
+    }
+
+    @Test
+    void releaseCountsAndEmptyRange() throws Exception {
+        String range = "?from=2030-05-26&to=2030-05-26&roomId=2";
+        expect(400, admin, "admin/stats?from=2030-05-26&to=2030-05-25", null);
+        assertEquals(0, expect(200, admin, "admin/stats" + range, null).at("/0/total").asInt());
+        long id = expect(201, b, "bookings", input(2,"26T14:00","26T16:00")).get("id").asLong();
+        db.update("""
+                UPDATE booking SET status='RELEASED', released_at='2030-05-26 06:15:00',
+                status_reason='超时' WHERE id=?
+                """, id);
+        var counts = expect(200, admin, "admin/stats" + range, null).get(0);
+        assertEquals(1, counts.get("released").asInt());
+        assertEquals(105 * 60000, counts.get("releasedMillis").asLong());
+        assertEquals(0, counts.get("cancelled").asInt());
+        assertEquals(id, expect(200, admin, "admin/bookings" + range + "&status=RELEASED", null)
+                .at("/0/booking/id").asLong());
+    }
+
+    @Test
+    void concurrentDemotionsKeepOneAdministrator() throws Exception {
+        String body = json.writeValueAsString(Map.of("username","test35","displayName","并发测试管理员",
+                "password",password,"role","ADMIN"));
+        long id = expect(201, admin, "admin/users", body).asLong();
+        var other = login(35);
+        var pool = Executors.newFixedThreadPool(2);
+        var ready = new CyclicBarrier(2);
+        String demote = "{\"role\":\"USER\",\"enabled\":true}";
+        try {
+            var first = pool.submit(() -> {
+                ready.await(5, TimeUnit.SECONDS);
+                return call(admin, "admin/users/1", demote);
+            });
+            var second = pool.submit(() -> {
+                ready.await(5, TimeUnit.SECONDS);
+                return call(other, "admin/users/" + id, demote);
+            });
+            var one = first.get(15, TimeUnit.SECONDS);
+            var two = second.get(15, TimeUnit.SECONDS);
+            assertEquals(Set.of(204, 409), Set.of(one.statusCode(), two.statusCode()));
+            assertTrue((one.body() + two.body()).contains("LAST_ADMIN"));
+            assertEquals(1, db.queryForObject("""
+                    SELECT COUNT(*) FROM sys_user u JOIN sys_role r ON r.id=u.role_id
+                    WHERE r.code='ADMIN' AND u.enabled=1
+                    """, Integer.class));
+            // 使用保留下来的管理员恢复测试账号，避免影响后续用例。
+            if (one.statusCode() == 204) {
+                expect(204, other, "admin/users/1", "{\"role\":\"ADMIN\",\"enabled\":true}");
+                admin = login(0);
+                expect(204, admin, "admin/users/" + id, demote);
+            }
         } finally {
             pool.shutdownNow();
         }
