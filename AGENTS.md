@@ -1,9 +1,9 @@
-# 会议室预订系统协作约定
+# 《基于Spring Boot的会议室预订系统》协作约定
 
 ## 技术栈
 
 - 前端使用 HTML、CSS 和原生 JavaScript。
-- 后端使用 Python 和 FastAPI。
+- 后端必须使用 Spring Boot 框架，与项目题目保持一致。
 - 数据库使用 MySQL。数据库驱动和其他依赖由小组根据实际需要确定。
 
 ## 分工
