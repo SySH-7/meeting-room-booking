@@ -80,10 +80,14 @@ public class RoomService {
         return (topThree ? choices.limit(3) : choices).toList();
     }
 
+    List<Room> all() {
+        return db.query(ROOMS + " ORDER BY r.room_code", mapper);
+    }
+
     List<Day> calendar(LocalDate date, Long roomId) {
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDate day = date == null ? now.toLocalDate() : date;
-        var rooms = roomId == null ? db.query(ROOMS + " ORDER BY r.room_code", mapper)
+        var rooms = roomId == null ? all()
                 : List.of(find(roomId, false));
         var occupied = db.query("""
                 SELECT room_id, start_at, end_at FROM booking

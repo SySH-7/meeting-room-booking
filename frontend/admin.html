@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>会序 · 管理后台</title>
+    <link rel="icon" href="./assets/mark.svg" />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./admin.css" />
+  </head>
+  <body>
+    <a class="skip" href="#content">跳至管理内容</a>
+    <header class="topbar">
+      <div class="top-inner">
+        <a class="brand" href="/"><img src="./assets/mark.svg" alt="" width="36" height="36" />会序</a>
+        <span class="section-name">管理后台</span>
+        <div class="account">
+          <a href="/" class="back">返回预订</a>
+          <span id="operator"></span>
+          <button class="plain" id="logout" aria-label="退出登录" title="退出登录">
+            <svg class="icon" aria-hidden="true"><use href="./assets/icons.svg#log-out"></use></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <div class="workspace">
+      <nav aria-label="管理导航"></nav>
+      <main id="content" tabindex="-1">
+        <div class="heading"><h1>管理后台</h1><div id="tools"></div></div>
+        <div id="filters"></div>
+        <p id="notice" role="status">正在核对登录状态…</p>
+        <div id="results"></div>
+      </main>
+    </div>
+    <dialog id="panel" aria-labelledby="panelTitle"></dialog>
+    <script type="module" src="./admin.js"></script>
+  </body>
+</html>

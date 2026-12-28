@@ -1,6 +1,8 @@
 # 会序 · 基于 Spring Boot 的会议室预订系统
 
-会序是软件系统设计综合设计课程实习小组项目。当前主干为 **V1.2**，将优化后的 HTML、CSS 和原生 JavaScript 用户端与 Spring Boot 3.5、MySQL 8 正式八表接通。用户登录后可以查找空闲会议室、查看日历、提交预订、在冲突时换房、取消和签到。服务端保存预订和操作日志，定时释放超时未签到的时段，并提供管理员代取消接口。每次三人更新记录见 [更新日志](CHANGELOG.md)。
+会序是三人协作开发的会议室预订系统。当前版本 **V1.3** 用 Spring Boot 3.5 同源提供用户端、管理后台和 API，数据保存在 MySQL 8 的八张业务表中。用户可以按人数和设备查房、查看日历、预订、冲突换房和签到。系统自动释放超时未签到的时段。管理员可以维护会议室和账号、代取消预订、追溯操作日志，并从统计看板查看对应明细。
+
+[更新日志](CHANGELOG.md) · [V1.3 验收与回滚](docs/v1.3-admin.md)
 
 ## 本地启动
 
@@ -32,7 +34,7 @@ Windows 也可在文件资源管理器双击 `start.bat`。该入口使用系统
 
 密码不会写入仓库，也不会成为命令行参数。脚本重复初始化保留已有演示数据，不会删除库或历史预订。已有早期八表库若缺少 V1.0 字段，先按[数据库说明](database/README.md)执行增量迁移。
 
-如果已经完成演示库初始化，后续可以跳过初始化：
+已有 V1.2 演示库可直接升级。维护过会议室编号或设备后，后续启动建议跳过初始化，以免重新补入演示脚本预设的房间或设备关系。
 
 - Windows CMD：`start.bat -SkipInit`；PowerShell：`.\start.bat -SkipInit`
 - macOS / Linux：`bash start.sh --skip-init`
@@ -59,7 +61,7 @@ printf 'MySQL 用户：'; read -r DB_USER
 printf 'MySQL 密码：'; read -rs DB_PASSWORD; printf '\n'
 export DB_USER DB_PASSWORD
 mvn -f backend/pom.xml clean package
-java -jar backend/target/booking-1.2.0.jar --server.address=127.0.0.1
+java -jar backend/target/booking-1.3.0.jar --server.address=127.0.0.1
 ```
 
 Windows PowerShell 5.1 / 7:
@@ -71,7 +73,7 @@ $password = Read-Host 'MySQL 密码' -AsSecureString
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', $password).Password
 $password.Dispose()
 mvn -f backend/pom.xml clean package
-java -jar backend/target/booking-1.2.0.jar --server.address=127.0.0.1
+java -jar backend/target/booking-1.3.0.jar --server.address=127.0.0.1
 Remove-Item Env:DB_PASSWORD -ErrorAction SilentlyContinue
 ```
 
@@ -82,6 +84,14 @@ Remove-Item Env:DB_PASSWORD -ErrorAction SilentlyContinue
 1. 用 `demo_alice` 或 `demo_bob` 登录，演示口令均为 `mrb-demo-local`。管理员演示账号为 `demo_admin`，使用同一演示口令。
 2. 切到明天，筛选 8 人和投影仪，查看空闲房间与推荐结果。明天 14:00–16:00 的 `DEMO-10` 已有预订，`DEMO-30` 可用于对照。选择空闲时段，填写主题并确认。
 3. 在「我的预订」查看编号和状态。开始前可取消，签到窗口内可签到。要体验抢订和换房，用普通窗口与无痕窗口分别登录两个账号，先打开同一房间的空闲时段，再先后提交。
+
+## 体验管理后台
+
+用 `demo_admin` 登录，演示口令为 `mrb-demo-local`。点击顶栏「管理后台」或同源打开 [管理后台](http://127.0.0.1:8080/admin.html)。普通用户和离线预览没有管理入口。
+
+1. 在「统计看板」选日期和房间，点击「查询」。首次初始化后默认范围包含 4 笔预订、1 笔取消、1 笔未签到释放和 105 分钟释放时长。点击数字或图中的会议室查看明细。
+2. 在「会议室管理」新增房间并勾选设备，在「用户管理」创建账号。另开无痕窗口以新账号登录并预订。
+3. 在「全部预订」按申请人查找刚才的记录，进入详情填写原因并确认代取消。回到用户端刷新「我的预订」，核对原因。在「操作日志」按操作日期和预订编号追溯。
 
 ## 开发与验收
 

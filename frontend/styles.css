@@ -2085,3 +2085,31 @@ dd {
     max-width: min(42vw,158px);
   }
 }
+
+/* 管理入口和现有导航共用同一行，窄屏先收起装饰图标。 */
+#admin-link:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  color: var(--muted);
+  font-weight: 550;
+  font-size: 1.07rem;
+  white-space: nowrap;
+}
+#admin-link:hover { color: var(--brand); }
+@media (max-width: 1040px) {
+  nav:has(#admin-link:not([hidden])) { margin-left: 20px; gap: 15px; }
+  .top-inner:has(#admin-link:not([hidden])) .demo { display: none; }
+}
+@media (max-width: 840px) {
+  nav:has(#admin-link:not([hidden])) svg { display: none; }
+  .top-inner:has(#admin-link:not([hidden])) #identity { max-width: 112px; }
+}
+@media (max-width: 620px) {
+  nav:has(#admin-link:not([hidden])) { margin: 0; justify-content: space-between; gap: 4px; }
+  #admin-link:not([hidden]) { font-size: 1rem; }
+}
+@media (max-width: 375px) {
+  nav:has(#admin-link:not([hidden])) button, #admin-link:not([hidden]) { font-size: .9rem; gap: 3px; }
+}

@@ -80,7 +80,7 @@ export function createApi(send = fetch) {
   const now = () => Date.now() + offset;
   async function request(path, method = 'GET', data) {
     const headers = { Accept: 'application/json' };
-    if (method === 'POST') headers['X-Requested-With'] = 'XMLHttpRequest';
+    if (method !== 'GET') headers['X-Requested-With'] = 'XMLHttpRequest';
     if (data) headers['Content-Type'] = 'application/json';
     let response;
     try {
@@ -109,6 +109,7 @@ export function createApi(send = fetch) {
     const body = await response.json().catch(() => null);
     if (!response.ok) {
       const error = new Error(body?.message || '服务暂不可用，请检查 Spring Boot 是否已启动。');
+      error.status = response.status;
       error.code = response.status === 401 && path !== 'auth/login' ? 'AUTH' : body?.code;
       if (body?.code === 'TIME_CONFLICT') {
         error.code = 'CONFLICT';
@@ -129,6 +130,8 @@ export function createApi(send = fetch) {
   }
   return {
     now,
+    me: () => request('auth/me'),
+    admin: (path, method, data) => request('admin/' + path, method, data),
     login: (username, password) => request('auth/login', 'POST', { username, password }),
     logout: () => request('auth/logout', 'POST'),
     async snapshot(day, criteria = {}) {

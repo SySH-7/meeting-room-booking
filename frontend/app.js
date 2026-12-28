@@ -151,6 +151,7 @@ function updateNavBadge() {
 }
 function render() {
   document.body.classList.remove('signed-out');
+  $('#admin-link').hidden = offline || !s.user?.admin;
   $('.demo').textContent = offline ? '本地演示' : s.user?.admin ? '管理员' : '普通用户';
   document.body.classList.toggle('mine', s.page === 'mine');
   $('#identity').innerHTML = s.user

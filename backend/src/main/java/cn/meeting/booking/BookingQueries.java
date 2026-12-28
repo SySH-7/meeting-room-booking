@@ -29,7 +29,7 @@ public class BookingQueries {
         this.clock = clock;
     }
 
-    private RowMapper<Detail> mapper(LocalDateTime now) {
+    RowMapper<Detail> mapper(LocalDateTime now) {
         return (rs, n) -> {
             var start = local(rs, "start_at");
             var end = local(rs, "end_at");
