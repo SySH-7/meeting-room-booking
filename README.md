@@ -1,6 +1,6 @@
 # 会序 · 基于 Spring Boot 的会议室预订系统
 
-会序是软件系统设计综合设计课程实习小组项目。V1.0 将 HTML、CSS 和原生 JavaScript 用户端与 Spring Boot 3.5、MySQL 接通。用户登录后可以查找空闲会议室、查看日历、提交预订、在冲突时换房、取消和签到。服务端保存预订和操作日志，定时释放超时未签到的时段，并提供管理员代取消接口。
+会序是软件系统设计综合设计课程实习小组项目。当前主干为 **V1.2**，将优化后的 HTML、CSS 和原生 JavaScript 用户端与 Spring Boot 3.5、MySQL 8 正式八表接通。用户登录后可以查找空闲会议室、查看日历、提交预订、在冲突时换房、取消和签到。服务端保存预订和操作日志，定时释放超时未签到的时段，并提供管理员代取消接口。每次三人更新记录见 [更新日志](CHANGELOG.md)。
 
 ## 本地启动
 
@@ -59,7 +59,7 @@ printf 'MySQL 用户：'; read -r DB_USER
 printf 'MySQL 密码：'; read -rs DB_PASSWORD; printf '\n'
 export DB_USER DB_PASSWORD
 mvn -f backend/pom.xml clean package
-java -jar backend/target/booking-1.0.0.jar --server.address=127.0.0.1
+java -jar backend/target/booking-1.2.0.jar --server.address=127.0.0.1
 ```
 
 Windows PowerShell 5.1 / 7:
@@ -71,7 +71,7 @@ $password = Read-Host 'MySQL 密码' -AsSecureString
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', $password).Password
 $password.Dispose()
 mvn -f backend/pom.xml clean package
-java -jar backend/target/booking-1.0.0.jar --server.address=127.0.0.1
+java -jar backend/target/booking-1.2.0.jar --server.address=127.0.0.1
 Remove-Item Env:DB_PASSWORD -ErrorAction SilentlyContinue
 ```
 
@@ -85,7 +85,7 @@ Remove-Item Env:DB_PASSWORD -ErrorAction SilentlyContinue
 
 ## 开发与验收
 
-- [V1.0 合并记录与验证](docs/v1.0-merge.md)
+- [更新日志（三人变更记录）](CHANGELOG.md) · [V1.0 合并记录与验证](docs/v1.0-merge.md)
 - [功能清单与验收标准](会议室预订系统-功能清单与验收标准.md) · [协作约定](AGENTS.md)
 - [前端和独立演示](frontend/README.md) · [后端 API 与测试](backend/README.md)
 - [数据库初始化与升级](database/README.md) · [后端与数据库协作约束](后端与数据库协作约束.md)

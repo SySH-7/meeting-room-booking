@@ -77,7 +77,7 @@ try {
     $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', $password).Password
     $password.Dispose()
     Write-Host 'Starting http://127.0.0.1:8080/ (Ctrl+C to stop).'
-    Invoke-Checked $java @('-jar', 'backend/target/booking-1.0.0.jar', '--server.address=127.0.0.1') 'Application stopped with an error'
+    Invoke-Checked $java @('-jar', 'backend/target/booking-1.2.0.jar', '--server.address=127.0.0.1') 'Application stopped with an error'
 } catch {
     Write-Host ("ERROR: " + $_.Exception.Message) -ForegroundColor Red
     $exitCode = 1
