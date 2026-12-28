@@ -9,7 +9,7 @@
     </parent>
     <groupId>cn.meeting</groupId>
     <artifactId>booking</artifactId>
-    <version>1.3.0</version>
+    <version>1.4.0</version>
     <properties>
         <java.version>17</java.version>
     </properties>

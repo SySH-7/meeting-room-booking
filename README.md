@@ -1,6 +1,6 @@
 # 会序 · 基于 Spring Boot 的会议室预订系统
 
-会序是三人协作开发的会议室预订系统。当前版本 **V1.3** 用 Spring Boot 3.5 同源提供用户端、管理后台和 API，数据保存在 MySQL 8 的八张业务表中。用户可以按人数和设备查房、查看日历、预订、冲突换房和签到。系统自动释放超时未签到的时段。管理员可以维护会议室和账号、代取消预订、追溯操作日志，并从统计看板查看对应明细。
+会序是三人协作开发的会议室预订系统。当前版本 **V1.4** 用 Spring Boot 3.5 同源提供用户端、管理后台和 API，数据保存在 MySQL 8 的八张业务表中。用户可以按人数和设备查房、查看日历、预订、冲突换房和签到。系统自动释放超时未签到的时段。管理员可以维护会议室和账号、代取消预订、追溯操作日志，并从统计看板查看对应明细。
 
 [更新日志](CHANGELOG.md) · [V1.3 验收与回滚](docs/v1.3-admin.md)
 
@@ -34,7 +34,7 @@ Windows 也可在文件资源管理器双击 `start.bat`。该入口使用系统
 
 密码不会写入仓库，也不会成为命令行参数。脚本重复初始化保留已有演示数据，不会删除库或历史预订。已有早期八表库若缺少 V1.0 字段，先按[数据库说明](database/README.md)执行增量迁移。
 
-已有 V1.2 演示库可直接升级。维护过会议室编号或设备后，后续启动建议跳过初始化，以免重新补入演示脚本预设的房间或设备关系。
+已有 V1.2 / V1.3 演示库可直接升级。维护过会议室编号或设备后，后续启动建议跳过初始化，以免重新补入演示脚本预设的房间或设备关系。
 
 - Windows CMD：`start.bat -SkipInit`；PowerShell：`.\start.bat -SkipInit`
 - macOS / Linux：`bash start.sh --skip-init`
@@ -61,7 +61,7 @@ printf 'MySQL 用户：'; read -r DB_USER
 printf 'MySQL 密码：'; read -rs DB_PASSWORD; printf '\n'
 export DB_USER DB_PASSWORD
 mvn -f backend/pom.xml clean package
-java -jar backend/target/booking-1.3.0.jar --server.address=127.0.0.1
+java -jar backend/target/booking-1.4.0.jar --server.address=127.0.0.1
 ```
 
 Windows PowerShell 5.1 / 7:
@@ -73,7 +73,7 @@ $password = Read-Host 'MySQL 密码' -AsSecureString
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', $password).Password
 $password.Dispose()
 mvn -f backend/pom.xml clean package
-java -jar backend/target/booking-1.3.0.jar --server.address=127.0.0.1
+java -jar backend/target/booking-1.4.0.jar --server.address=127.0.0.1
 Remove-Item Env:DB_PASSWORD -ErrorAction SilentlyContinue
 ```
 

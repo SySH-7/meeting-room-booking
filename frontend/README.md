@@ -1,6 +1,6 @@
 # 会序 · 会议室预订用户端
 
-用户端使用 HTML、CSS 和原生 JavaScript。V1.3 默认由 Spring Boot 同源提供页面和 `/api` 接口。合并前的四表联调经过见[前端分支联调记录](../dev/联调记录.md)，整合验证见[V1.0 合并记录](../docs/v1.0-merge.md)。
+用户端使用 HTML、CSS 和原生 JavaScript。V1.4 默认由 Spring Boot 同源提供页面和 `/api` 接口。合并前的四表联调经过见[前端分支联调记录](../dev/联调记录.md)，整合验证见[V1.0 合并记录](../docs/v1.0-merge.md)。
 
 ## 运行与验证
 

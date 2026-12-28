@@ -1,6 +1,6 @@
 # 会议室预订后端
 
-V1.3 使用 Spring Boot 3.5.16、Java 17 编译目标、Maven、Spring JDBC 和 MySQL 8。业务范围见 [功能清单](../会议室预订系统-功能清单与验收标准.md)，表结构、日志和管理端接入见 [协作约束](../后端与数据库协作约束.md)。
+V1.4 使用 Spring Boot 3.5.16、Java 17 编译目标、Maven、Spring JDBC 和 MySQL 8。业务范围见 [功能清单](../会议室预订系统-功能清单与验收标准.md)，表结构、日志和管理端接入见 [协作约束](../后端与数据库协作约束.md)。
 
 ## 启动和验证
 
@@ -11,14 +11,14 @@ $env:DB_URL = 'jdbc:mysql://127.0.0.1:3306/meeting_room_booking_demo?connectionT
 $env:DB_USER = Read-Host '数据库用户名'
 $env:DB_PASSWORD = Read-Host '数据库密码' -MaskInput
 mvn -f backend/pom.xml clean package
-java -jar backend/target/booking-1.3.0.jar --server.address=127.0.0.1
+java -jar backend/target/booking-1.4.0.jar --server.address=127.0.0.1
 ```
 
 服务地址为 `http://127.0.0.1:8080`。Maven 打包 `frontend/` 的运行文件，Spring Boot 同源提供页面和 API。生产 HTTPS 环境将 `COOKIE_SECURE` 设为 `true`。当前会话保存在单个应用进程内，空闲 30 分钟失效，重启后重新登录。
 
 ### 自动化测试
 
-- `mvn -f backend/pom.xml test` 默认执行 4 项时间和状态单元测试。
+- `mvn -f backend/pom.xml test` 默认执行 6 项单元测试（4 项时间与状态规则测试 + 2 项并发失效会话测试）。
 - 完整测试使用本机独立空库。库名必须匹配 `booking_test_[a-z0-9_]+`。先创建该库并为测试用户授予该库建表、外键、读写权限，每轮换一个空库。测试加载[正式表结构](../database/schema.sql)，生成随机口令，先写入 34 个测试账号及 5 间会议室，后续用例另建账号和房间。
 - 测试启动随机端口的 HTTP 服务，使用可控的北京时间，手动触发释放任务，无需等待真实会议开始。
 

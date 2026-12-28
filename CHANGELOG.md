@@ -33,6 +33,17 @@
 
 ## 版本更新历史（按时间倒序）
 
+### [V1.4] - 2026-12-28 15:40（北京时间）
+- **更新人**：游明伟（后端会话修复）、郑镇烜（补丁合入、全量回归验证与 V1.4 发布）
+- **分支 / 提交**：`main` 合并 `fix/session-revocation`（`e560479`、`8019bba`），发布标签 [v1.4](https://github.com/SySH-7/meeting-room-booking/tree/v1.4)
+- **更新内容**：
+  - 合入 `SessionConfig.java` 并行失效会话异常修复及 `SessionConfigTest.java` 两项回归测试，杜绝管理员降权等并发失效场景偶发 `IllegalStateException` 导致 HTTP 500 的问题，统一返回 HTTP 401（`UNAUTHORIZED`）。
+  - 统一升级打包版本与跨平台一键启动脚本至 `booking-1.4.0.jar`（同步 `backend/pom.xml`、`start.ps1`、`start.sh`、`README.md`、`backend/README.md`、`frontend/README.md`）。
+  - 保留 `v1.3`（`37f0e53`）与 `v1.2`（`7939b3c`）作为回滚标签，数据库结构不变、无需迁移。
+- **验证状态**：前端 `npm --prefix frontend test` 20/20 通过；后端独立 MySQL 8 测试库 `mvn -f backend/pom.xml clean package` 16/16 全部通过（含 10 项 HTTP 集成测试，0 跳过），成功构建 `booking-1.4.0.jar`。
+
+---
+
 ### [V1.3 / 会话失效修复（P1）] - 2026-12-28 14:52（北京时间）
 - **更新人**：游明伟（后端、认证鉴权）
 - **分支 / 提交**：`fix/session-revocation`（基于 `main` / `37f0e53`）
