@@ -25,18 +25,78 @@ export const icon = (name) =>
   `<svg aria-hidden="true" class="icon"><use href="./assets/icons.svg#${name}"></use></svg>`;
 export const button = (act, img, label, extra = '') =>
   `<button type="button" class="plain" data-do="${act}" title="${label}" aria-label="${label}" ${extra}>${icon(img)}</button>`;
-const option = (id, text, active) =>
-  `<option value="${esc(id)}" ${active ? 'selected' : ''}>${esc(text)}</option>`;
-export const timeOptions = (times, current, hint = '') =>
+const option = (id, text, active, disabled = false) =>
+  `<option value="${esc(id)}" ${active ? 'selected' : ''} ${disabled ? 'disabled' : ''}>${esc(text)}</option>`;
+export const timeOptions = (times, current, hint = '', minTime = -1) =>
   (hint ? option('', hint, current == null) : '') +
-  times.map((t) => option(t, time(t), current === t)).join('');
+  times
+    .map((t) => {
+      const expired = minTime >= 0 && t <= minTime;
+      return option(t, expired ? time(t) + '（已过）' : time(t), current === t, expired && current !== t);
+    })
+    .join('');
 export const dateText = (day) => `${Number(day.slice(5, 7))}月${Number(day.slice(-2))}日`;
 const week = '日一二三四五六';
 const weekday = (day) => '星期' + week[new Date(day).getUTCDay()];
 export const photo = (r) =>
   `<span class="photo" style="--x:${(r.photo % 2) * 100}%;--y:${Math.floor(r.photo / 2) * 50}%" role="img" aria-label="${esc(r.name)}会议室示意图"></span>`;
-const location = (r) => esc(r.location || r.building) + ' ' + esc(r.roomNo ?? r.id);
+const location = (r) => esc(r.location || r.building || '未知位置') + (r.roomNo || r.id ? ' ' + esc(r.roomNo ?? r.id) : '');
 const roomName = (r) => esc(r.name) + (r.roomNo ? '' : '会议室');
+export const safeRoom = (s, b) =>
+  s.rooms.find((r) => r.id === b.roomId) ?? {
+    id: b.roomId,
+    roomNo: b.roomNo ?? '#' + b.roomId,
+    name: b.roomName || '会议室 #' + b.roomId,
+    building: b.roomLocation || '未知位置',
+    location: b.roomLocation || '未知位置',
+    capacity: b.size || 0,
+    photo: 0,
+    equipment: [],
+    enabled: false,
+  };
+export function formatDuration(mins) {
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (!h) return `${m} 分钟`;
+  return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`;
+}
+const clockText = (ms) =>
+  new Date(ms).toLocaleTimeString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+export function checkInHint(b, now) {
+  if (b.status !== 'booked') return null;
+  const opens = b.checkInOpensAt ?? stamp(b.day, b.start - policy.early);
+  const deadline = b.checkInDeadlineAt ?? stamp(b.day, b.start + policy.late);
+  if (checkable(b, now)) {
+    const left = Math.max(1, Math.ceil((deadline - now) / 60000));
+    return { urgent: true, text: `可签到 · 距自动释放剩 ${left} 分钟` };
+  }
+  if (now < opens && b.day === today(now) && opens - now <= 2 * 3600000) {
+    return { urgent: false, text: `将于 ${clockText(opens)} 开放签到` };
+  }
+  return null;
+}
+export function filterChips(s) {
+  const chips = [];
+  if (s.start != null && s.end != null)
+    chips.push({ key: 'time', val: '', label: `时段 ${time(s.start)}–${time(s.end)}` });
+  if (s.size > 0) chips.push({ key: 'size', val: '', label: `至少 ${s.size} 人` });
+  for (const item of s.needs) chips.push({ key: 'need', val: item, label: item });
+  if (s.building) chips.push({ key: 'building', val: '', label: `位置 ${s.building}` });
+  if (s.onlyFav) chips.push({ key: 'onlyFav', val: '', label: '仅看收藏' });
+  if (s.query.trim()) chips.push({ key: 'query', val: '', label: `关键词「${s.query.trim()}」` });
+  if (!chips.length) return '';
+  return `<div class="chips-bar" aria-label="当前已选筛选条件"><span class="chips-label">当前筛选</span>${chips
+    .map(
+      (c) =>
+        `<button type="button" class="chip" data-do="clear-filter" data-id="${esc(c.key)}" data-val="${esc(c.val)}" title="移除此筛选">${esc(c.label)}${icon('x')}</button>`,
+    )
+    .join('')}<button type="button" class="chips-clear" data-do="reset">清除全部</button></div>`;
+}
 const gearIcons = ['projector', 'presentation', 'video', 'monitor', 'wifi', 'mic-vocal'];
 export function monthView(month, day, now) {
   const first = month + '-01',
@@ -73,38 +133,67 @@ export function toolbar(s) {
       <label class="building">${icon('building-2')}<select aria-label="位置" id="building">${option('', '全部位置', !s.building) + [...new Set(s.rooms.map((r) => r.building))].map((b) => option(b, b, s.building === b)).join('')}</select>${icon('chevron-down')}</label>
       <button data-do="favorite-filter" aria-pressed="${s.onlyFav}">${icon('heart')}仅看收藏</button>
       <span id="count" aria-live="polite"></span>
-    </div><div class="legend"><span>可预订</span><span>已占用</span><span>已过期</span></div></div>
+    </div><div class="legend"><span class="l-free">可预订</span><span class="l-mine">我的预订</span><span class="l-busy">已占用</span><span class="l-past">已过期</span></div></div>
+    <div id="active-filters"></div>
     <div id="results"></div>`;
 }
 export function timeline(r, s, big = false) {
   if (!r.enabled) return '<div class="disabled-track">会议室已停用</div>';
   let focusable = true;
+  const myBookings = (s.mine || []).filter(
+    (b) => b.roomId === r.id && b.day === s.day && isActive(b),
+  );
+  const mineAt = (t) => myBookings.find((b) => b.start <= t && t < b.end);
+  const busyAt = (t) => r.busy.some((b) => overlaps(b, { start: t, end: t + policy.step }));
   const cells = slots
-    .map((t) => {
+    .map((t, idx) => {
       const end = t + policy.step;
-      const busy = r.busy.find((b) => overlaps(b, { start: t, end }));
-      const reason = busy
-        ? '已占用'
-        : (r.states ? r.states.get(t) !== 'FREE' : stamp(s.day, t) <= s.now)
-          ? '已过期'
-          : '可预订';
+      const mine = mineAt(t);
+      const busy = !mine && busyAt(t);
+      const hourEnd = idx % 2 === 1 && idx < slots.length - 1 ? ' hour-end' : '';
+      if (big && mine) {
+        if (mine.start !== t) return '';
+        const count = Math.max(1, (mine.end - mine.start) / policy.step);
+        return `<button type="button" data-do="record" data-id="${esc(mine.id)}" class="slot mine-slot group" style="grid-column:span ${count}" title="我的预订：${esc(mine.title)}（${time(mine.start)}–${time(mine.end)}）"><strong>${esc(mine.title)}</strong><small>${time(mine.start)}–${time(mine.end)}</small></button>`;
+      }
+      if (big && busy) {
+        const prevT = t - policy.step;
+        if (prevT >= policy.open && !mineAt(prevT) && busyAt(prevT)) return '';
+        let spanEnd = end;
+        while (spanEnd < policy.close && !mineAt(spanEnd) && busyAt(spanEnd)) spanEnd += policy.step;
+        const count = (spanEnd - t) / policy.step;
+        return `<span class="slot busy group" style="grid-column:span ${count}" title="${time(t)}–${time(spanEnd)} 已占用"><span>已占用</span>${count >= 3 ? `<small>${time(t)}–${time(spanEnd)}</small>` : `<small>${time(t)}</small>`}</span>`;
+      }
+      const reason = mine
+        ? `我的预订：${mine.title}`
+        : busy
+          ? '已占用'
+          : (r.states ? r.states.get(t) !== 'FREE' : stamp(s.day, t) <= s.now)
+            ? '已过期'
+            : '可预订';
       const index = focusable && reason === '可预订' ? 0 : -1;
       if (index === 0) focusable = false;
-      if (big && busy) {
-        if (busy.start !== t) return '';
-        const count = (busy.end - t) / policy.step;
-        return `<span class="slot busy group" style="grid-column:span ${count}" title="${time(t)}–${time(busy.end)} 已占用">占用</span>`;
-      }
       const active = reason === '可预订';
       const selected = s.start != null && s.start <= t && t < s.end;
       const label = time(t) + '–' + time(end) + ' ' + reason;
-      return `<button type="button" data-do="slot" data-id="${esc(r.id)}" data-time="${t}" aria-label="${roomName(r)} ${label}" tabindex="${index}" data-tip="${label}" class="slot ${active ? 'free' : reason === '已占用' ? 'busy' : 'past'} ${selected ? 'chosen' : ''}" ${active ? '' : 'disabled'}><span>${active ? '+' : ''}</span></button>`;
+      if (!big && mine) {
+        return `<button type="button" data-do="record" data-id="${esc(mine.id)}" aria-label="${roomName(r)} ${esc(label)}" data-tip="${esc(label)}" class="slot mine-slot${hourEnd}"></button>`;
+      }
+      return `<button type="button" data-do="slot" data-id="${esc(r.id)}" data-time="${t}" aria-label="${roomName(r)} ${esc(label)}" tabindex="${index}" data-tip="${esc(label)}" class="slot ${active ? 'free' : busy ? 'busy' : 'past'} ${selected ? 'chosen' : ''}${hourEnd}" ${active ? '' : 'disabled'}><span>${active ? '+' : ''}</span></button>`;
     })
     .join('');
+  let nowLine = '';
+  if (s.day === today(s.now)) {
+    const nowMin = (s.now - stamp(s.day, 0)) / 60000;
+    if (nowMin >= policy.open && nowMin <= policy.close) {
+      const pct = ((nowMin - policy.open) / (policy.close - policy.open)) * 100;
+      nowLine = `<span class="now-line" style="left:${pct.toFixed(2)}%" title="当前时间 ${time(Math.floor(nowMin))}" aria-hidden="true"></span>`;
+    }
+  }
   const labels = (
     big ? slots.filter((_, i) => i % 2 === 0) : [480, 600, 720, 840, 960, 1080, 1200]
   ).concat(policy.close);
-  return `<div class="timeline"><div class="track">${cells}</div><div class="ticks">${labels.map((t) => `<span style="left:${((t - policy.open) / (policy.close - policy.open)) * 100}%">${time(t)}</span>`).join('')}</div></div>`;
+  return `<div class="timeline"><div class="track">${cells}${nowLine}</div><div class="ticks">${labels.map((t) => `<span style="left:${((t - policy.open) / (policy.close - policy.open)) * 100}%">${time(t)}</span>`).join('')}</div></div>`;
 }
 export function roomStatus(r, s) {
   if (!r.enabled) return '<span class="state">已停用</span>';
@@ -124,7 +213,11 @@ export const meta = (r) =>
   `<span>${icon('map-pin')}${location(r)}</span><span>${icon('users-round')}${r.capacity} 人</span>`;
 function roomRow(r, s, rank) {
   const fav = s.favs.includes(r.id);
-  return `<article class="room-row">
+  const reasonText =
+    rank >= 0
+      ? `${r.reason && s.size ? esc(r.reason) : s.size ? '余 ' + (r.capacity - s.size) + ' 座' : '可容纳 ' + r.capacity + ' 人'}${!(r.reason && s.size) && s.needs.length ? '，配有' + s.needs.map(esc).join('、') : ''}`
+      : '';
+  return `<article class="room-row${rank >= 0 ? ' is-recommended' : ''}${rank === 0 ? ' is-top-pick' : ''}">
     <button class="image-btn" data-do="details" data-id="${esc(r.id)}" aria-label="查看${roomName(r)}详情">${photo(r)}</button>
     <div class="room-copy">
       <div class="room-top"><div class="room-id"><button class="rname" data-do="details" data-id="${esc(r.id)}">${roomName(r)}</button>
@@ -132,7 +225,7 @@ function roomRow(r, s, rank) {
       <div class="row-actions">${button('favorite', 'heart', fav ? '取消收藏' : '收藏会议室', `data-id="${esc(r.id)}" aria-pressed="${fav}"`)}
       <button class="primary book" data-do="book" data-id="${esc(r.id)}" ${!r.enabled || s.day < today(s.now) ? 'disabled' : ''}>预订</button></div></div>
       <div class="meta">${meta(r)}<span class="equipment">${r.equipment.map(esc).join('、')}</span></div>
-      ${rank >= 0 ? `<p class="reason">推荐 ${rank + 1}　${r.reason && s.size ? esc(r.reason) : s.size ? '余 ' + (r.capacity - s.size) + ' 座' : '可容纳 ' + r.capacity + ' 人'}${!(r.reason && s.size) && s.needs.length ? '，配有' + s.needs.map(esc).join('、') : ''}</p>` : ''}
+      ${rank >= 0 ? `<div class="reason"><span class="rec-badge">${icon('circle-check')}推荐 ${rank + 1}</span><span>${reasonText}</span></div>` : ''}
     </div>${timeline(r, s)}</article>`;
 }
 function calendar(rooms, s) {
@@ -194,27 +287,33 @@ export function recordStatus(b) {
   return `<span class="state ${isActive(b) ? 'ok' : ''}">${statusNames[b.status]}</span>`;
 }
 export function records(s) {
-  const filtered = s.mine.filter(
-    (b) => (!s.recDay || s.recDay === b.day) && (!s.recStatus || s.recStatus === b.status),
-  );
+  const byDay = s.mine.filter((b) => !s.recDay || s.recDay === b.day);
+  const filtered = byDay.filter((b) => !s.recStatus || s.recStatus === b.status);
   const order = (b) => stamp(b.day, b.start) * (isActive(b) ? 1 : -1);
   filtered.sort((a, b) => Number(isActive(b)) - Number(isActive(a)) || order(a) - order(b));
+  const counts = { '': byDay.length };
+  for (const k of Object.keys(statusNames)) counts[k] = 0;
+  for (const b of byDay) counts[b.status] = (counts[b.status] || 0) + 1;
+  const tabs = [['', '全部']].concat(Object.entries(statusNames));
   return `<div class="toolbar records-bar"><h1>我的预订</h1><div class="tools"><input type="date" aria-label="按预订日期筛选" id="recDay" value="${s.recDay}">
-  <select id="recStatus" aria-label="预订状态">${
-    option('', '全部状态', !s.recStatus) +
-    Object.entries(statusNames)
-      .map(([k, v]) => option(k, v, s.recStatus === k))
-      .join('')
-  }</select>
   <button class="outline" data-do="all-records">重置</button></div></div>
+  <div class="status-tabs" role="tablist" aria-label="按状态筛选">${tabs
+    .map(
+      ([k, label]) =>
+        `<button type="button" role="tab" data-do="rec-status" data-id="${k}" aria-selected="${s.recStatus === k}" aria-pressed="${s.recStatus === k}">${label}<span class="tab-count">${counts[k] ?? 0}</span></button>`,
+    )
+    .join('')}</div>
   ${
     filtered.length
       ? filtered
           .map((b) => {
-            const r = s.rooms.find((r) => r.id === b.roomId);
-            return `<article class="record"><div class="record-date"><b>${dateText(b.day)}</b>${b.day.slice(0, 4)}年 ${weekday(b.day)}</div>
+            const r = safeRoom(s, b);
+            const hint = checkInHint(b, s.now);
+            return `<article class="record${hint?.urgent ? ' is-urgent' : ''}"><div class="record-date"><b>${dateText(b.day)}</b>${b.day.slice(0, 4)}年 ${weekday(b.day)}</div>
       <div class="rec-info"><div class="room-id"><button data-do="record" data-id="${esc(b.id)}" class="rname">${esc(b.title)}</button>${recordStatus(b)}</div>
-      <p>${time(b.start)}–${time(b.end)}　${roomName(r)} · ${location(r)}　${b.size} 人</p></div>
+      <p>${time(b.start)}–${time(b.end)}　${roomName(r)} · ${location(r)}　${b.size} 人</p>
+      ${hint ? `<div class="checkin-pill${hint.urgent ? ' urgent' : ''}">${icon('clock-3')}${esc(hint.text)}</div>` : ''}
+      ${!isActive(b) && b.reason ? `<p class="rec-reason">原因：${esc(b.reason)}</p>` : ''}</div>
       <div class="record-actions">${recordActions(b, s.now)}<button class="outline" data-do="record" data-id="${esc(b.id)}">详情</button></div></article>`;
           })
           .join('')

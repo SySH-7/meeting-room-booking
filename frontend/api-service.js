@@ -16,12 +16,21 @@ const period = (q) => ({
   attendees: q.size || 1,
 });
 
+export function pickPhoto(room) {
+  const cap = Number(room.capacity) || 0;
+  if (cap <= 6) return Number(room.id) % 2 === 0 ? 5 : 1;
+  if (cap <= 10) return 0;
+  if (cap <= 14) return 2;
+  if (cap <= 22) return 3;
+  return 4;
+}
+
 export function readRoom(room) {
   return {
     ...room,
     id: String(room.id),
     building: room.building || room.location,
-    photo: (Number(room.id) - 1) % 6,
+    photo: pickPhoto(room),
     busy: [],
   };
 }
@@ -45,6 +54,9 @@ export function readBooking(row) {
   return {
     id: String(row.id),
     roomId: String(row.roomId),
+    roomNo: row.roomNo,
+    roomName: row.roomName,
+    roomLocation: row.roomLocation,
     title: row.subject,
     size: row.attendees,
     day: row.start.slice(0, 10),
@@ -100,7 +112,10 @@ export function createApi(send = fetch) {
       error.code = response.status === 401 && path !== 'auth/login' ? 'AUTH' : body?.code;
       if (body?.code === 'TIME_CONFLICT') {
         error.code = 'CONFLICT';
-        error.alternatives = (body.alternatives || []).map((item) => readRoom(item.room));
+        error.alternatives = (body.alternatives || []).map((item) => ({
+          ...readRoom(item.room),
+          reason: item.reason,
+        }));
       }
       throw error;
     }

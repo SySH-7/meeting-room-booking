@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApi, readCalendar, readBooking } from '../api-service.js';
+import { createApi, readCalendar, readBooking, pickPhoto } from '../api-service.js';
 import { available, cancellable, checkable } from '../rules.js';
 
 const room = {
@@ -83,16 +83,26 @@ test('取消签到权限由接口给出，时间按北京时间解释', () => {
   assert.equal(checked.status, 'checked');
   assert.equal(new Date(checked.checkedAt).toISOString(), '2030-01-01T01:01:02.123Z');
 });
-test('冲突保留服务端建议，空结果也不自动换房', async () => {
-  for (const alternatives of [[], [{ room }]]) {
+test('冲突保留服务端建议及推荐理由，空结果也不自动换房', async () => {
+  for (const alternatives of [[], [{ room, reason: '余 2 座，配有投影仪' }]]) {
     const api = createApi(async () =>
       Response.json({ code: 'TIME_CONFLICT', message: '已占用', alternatives }, { status: 409 }),
     );
     await assert.rejects(
       api.reserve(request),
-      (e) => e.code === 'CONFLICT' && e.alternatives.length === alternatives.length,
+      (e) =>
+        e.code === 'CONFLICT' &&
+        e.alternatives.length === alternatives.length &&
+        (alternatives.length === 0 || e.alternatives[0].reason === '余 2 座，配有投影仪'),
     );
   }
+});
+test('按会议室容量匹配示意图片，避免小房配大厅图', () => {
+  assert.equal(pickPhoto({ id: 1, capacity: 6 }), 1);
+  assert.equal(pickPhoto({ id: 2, capacity: 10 }), 0);
+  assert.equal(pickPhoto({ id: 3, capacity: 12 }), 2);
+  assert.equal(pickPhoto({ id: 4, capacity: 30 }), 4);
+  assert.equal(pickPhoto({ id: 5, capacity: 20 }), 3);
 });
 test('未登录和登录失败分别提示，204 无需解析', async () => {
   const api = createApi(async (path) =>

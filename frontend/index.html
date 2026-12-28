@@ -9,10 +9,21 @@
   </head>
   <body class="signed-out">
     <section id="welcome" aria-label="登录会序">
-      <div class="login-art" aria-hidden="true"></div>
+      <div class="login-art">
+        <div class="login-hero-copy">
+          <p class="hero-kicker">会议室智能预订与调度平台</p>
+          <h2>让每一次会议室预约，清晰、有序、零冲突</h2>
+          <div class="hero-tags">
+            <span><span data-icon="calendar-days"></span>实时日历视图</span>
+            <span><span data-icon="refresh-cw"></span>冲突智能换房</span>
+            <span><span data-icon="clock-3"></span>逾期签到释放</span>
+          </div>
+        </div>
+      </div>
       <div class="login-content">
         <div class="brand"><img src="./assets/mark.svg" width="36" height="36" alt="" />会序</div>
         <h1>登录会议室预订系统</h1>
+        <p class="login-sub">使用统一分配的账号登录，查看空闲时段并预订会议室。</p>
         <form id="sign-in" method="post">
           <label
             >账号<input
@@ -23,16 +34,30 @@
               required
           /></label>
           <label
-            >密码<input
-              name="password"
-              autocomplete="current-password"
-              type="password"
-              maxlength="72"
-              placeholder="请输入密码"
-              required
-          /></label>
+            >密码
+            <div class="password-field">
+              <input
+                name="password"
+                autocomplete="current-password"
+                type="password"
+                maxlength="72"
+                placeholder="请输入密码"
+                required
+              />
+              <button
+                type="button"
+                class="plain toggle-pw"
+                data-do="toggle-password"
+                aria-label="显示密码"
+                aria-pressed="false"
+                title="显示密码"
+              >
+                <span data-icon="eye"></span>
+              </button>
+            </div>
+          </label>
           <p role="alert" class="error"></p>
-          <button class="primary full" disabled>登录</button>
+          <button class="primary full" type="submit" disabled>登录</button>
         </form>
         <p class="muted">如需开通账号或重置密码，请联系管理员。</p>
       </div>
