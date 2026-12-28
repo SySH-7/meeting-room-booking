@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>会序 · 会议室预订</title>
+    <link rel="icon" href="./assets/mark.svg" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="top-inner">
+        <a class="brand" href="#rooms" aria-label="会序首页"
+          ><img src="./assets/mark.svg" alt="" width="36" height="36" />会序</a
+        >
+        <nav aria-label="主导航">
+          <button data-do="home"><span data-icon="door-open"></span>会议室预订</button>
+          <button data-do="mine"><span data-icon="calendar-check-2"></span>我的预订</button>
+        </nav>
+        <div class="account">
+          <button class="plain" data-do="help" aria-label="帮助与演示说明" title="帮助与演示说明">
+            <span data-icon="circle-help"></span>
+          </button>
+          <span class="demo">本地演示</span>
+          <button id="identity" data-do="account"></button>
+        </div>
+      </div>
+    </header>
+    <div class="shell">
+      <aside id="side" aria-label="筛选会议室">
+        <div id="month"></div>
+        <form id="filters">
+          <div class="line">
+            <h2>筛选条件</h2>
+            <button type="button" class="reset" data-do="reset">
+              <span data-icon="rotate-ccw"></span>重置
+            </button>
+          </div>
+          <label for="from">预订时段</label>
+          <div class="range">
+            <select id="from" aria-label="开始时间"></select
+            ><span>至</span
+            ><select id="to" aria-label="结束时间"></select>
+          </div>
+          <label for="people">参会人数</label>
+          <div class="stepper">
+            <button type="button" data-do="less" aria-label="减少人数">
+              <span data-icon="minus"></span></button
+            ><input
+              type="number"
+              id="people"
+              min="1"
+              max="999"
+              placeholder="不限"
+              inputmode="numeric"
+            /><button type="button" data-do="more" aria-label="增加人数">
+              <span data-icon="plus"></span>
+            </button>
+          </div>
+          <fieldset>
+            <legend>会议设备</legend>
+            <div id="equipment"></div>
+          </fieldset>
+          <button class="primary find" type="submit"><span data-icon="search"></span>查找会议室</button>
+        </form>
+      </aside>
+      <main id="main" tabindex="-1"></main>
+    </div>
+    <dialog id="panel" aria-labelledby="panelTitle"></dialog>
+    <dialog id="popup" aria-labelledby="popupTitle"></dialog>
+    <div id="toast" role="status"></div>
+    <noscript>请启用 JavaScript 以载入会议室预订日历。</noscript>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
