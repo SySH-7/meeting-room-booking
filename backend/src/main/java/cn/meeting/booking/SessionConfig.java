@@ -37,14 +37,26 @@ class SessionConfig implements WebMvcConfigurer, HandlerInterceptor {
             return true;
         }
         HttpSession session = request.getSession(false);
-        if (session == null || !(session.getAttribute("user") instanceof Accounts.SessionUser user)) {
+        if (session == null) throw Accounts.unauthorized();
+        Object current;
+        try {
+            current = session.getAttribute("user");
+        } catch (IllegalStateException invalidated) {
+            // 同一会话的另一请求已使会话失效。
+            throw Accounts.unauthorized();
+        }
+        if (!(current instanceof Accounts.SessionUser user)) {
             throw Accounts.unauthorized();
         }
         Actor actor;
         try {
             actor = accounts.resolve(user);
         } catch (ApiError ex) {
-            session.invalidate();
+            try {
+                session.invalidate();
+            } catch (IllegalStateException alreadyInvalidated) {
+                // 并行请求已经清理会话，保留本次请求原有的鉴权结果。
+            }
             throw ex;
         }
         if ((route.startsWith("/api/admin/") || route.equals("/api/admin")) && !actor.isAdmin()) {
