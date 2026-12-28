@@ -1,0 +1,268 @@
+package cn.meeting.booking;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.when;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.http.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
+    "spring.datasource.url=jdbc:mysql://127.0.0.1:${BOOKING_TEST_PORT:3306}/${BOOKING_TEST_DB}?connectionTimeZone=Asia/Shanghai&characterEncoding=UTF-8",
+    "spring.datasource.username=${BOOKING_TEST_USER}",
+    "spring.datasource.password=${BOOKING_TEST_PASSWORD:}",
+    "spring.sql.init.mode=always", "spring.sql.init.schema-locations=classpath:contract.sql",
+    "server.address=127.0.0.1", "booking.release-delay-ms=3600000"
+})
+@EnabledIfEnvironmentVariable(named="BOOKING_TEST_DB", matches="booking_test_[a-z0-9_]+")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class MySqlApiTest {
+    @LocalServerPort int port;
+    @Autowired JdbcTemplate db;
+    @Autowired BCryptPasswordEncoder encoder;
+    @Autowired ObjectMapper json;
+    @Autowired ReleaseJob job;
+    @MockitoBean Clock clock;
+    private final HttpClient client = HttpClient.newHttpClient();
+    private final String password = UUID.randomUUID().toString();
+    private String a, b, admin;
+
+    private void at(String time) {
+        var zone = ZoneId.of("Asia/Shanghai");
+        when(clock.getZone()).thenReturn(zone);
+        when(clock.instant()).thenReturn(LocalDateTime.parse("2030-05-20T" + time).atZone(zone).toInstant());
+    }
+
+    @BeforeAll
+    void init() throws Exception {
+        String hash = encoder.encode(password);
+        for (int i = 0; i <= 33; i++) {
+            db.update("INSERT INTO users(username,password_hash,role) VALUES(?,?,?)",
+                    "test" + i, hash, i == 0 ? "ADMIN" : "USER");
+        }
+        db.update("""
+                INSERT INTO rooms(room_no,name,location,capacity,equipment,enabled) VALUES
+                ('R1','小厅','一层',10,'["投影仪"]',1), ('R2','大厅','二层',30,'["投影仪"]',1),
+                ('R3','小间','二层',6,'["投影仪"]',1), ('R4','空房','三层',10,'[]',1),
+                ('R5','停用','三层',10,'["投影仪"]',0)
+                """);
+        a = login(1);
+        b = login(2);
+        admin = login(0);
+    }
+
+    @BeforeEach
+    void resetClock() {
+        at("07:00");
+    }
+
+    private HttpResponse<String> call(String cookie, String path, String body) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/" + path))
+                .timeout(Duration.ofSeconds(15));
+        if (cookie != null) request.header("Cookie", cookie);
+        if (body != null) {
+            request.header("X-Requested-With", "XMLHttpRequest").header("Content-Type", "application/json")
+                   .POST(HttpRequest.BodyPublishers.ofString(body));
+        }
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode expect(int status, String cookie, String path, String body) throws Exception {
+        var response = call(cookie, path, body);
+        assertEquals(status, response.statusCode(), path + " " + response.body());
+        return json.readTree(response.body());
+    }
+
+    private String login(int number) throws Exception {
+        var response = call(null, "auth/login", json.writeValueAsString(
+                Map.of("username", "test" + number, "password", password)));
+        assertEquals(200, response.statusCode(), response.body());
+        return response.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+    }
+
+    private String input(int room, String start, String end) {
+        return """
+                {"roomId":%d,"subject":"内部会议","start":"2030-05-%s","end":"2030-05-%s",
+                 "attendees":8,"equipment":["投影仪"]}
+                """.formatted(room, start, end);
+    }
+
+    @Test
+    void sessionRevocation() throws Exception {
+        expect(401, null, "rooms/calendar", null);
+        expect(401, null, "auth/login", "{\"username\":\"test1\",\"password\":\"bad\"}");
+        var user = login(33);
+        expect(204, user, "auth/logout", "");
+        expect(401, user, "auth/me", null);
+        var disabled = login(33);
+        db.update("UPDATE users SET enabled=0,auth_version=auth_version+1 WHERE username='test33'");
+        expect(401, disabled, "auth/me", null);
+        db.update("UPDATE users SET enabled=1 WHERE username='test33'");
+        expect(401, disabled, "auth/me", null);
+    }
+
+    @Test
+    void privacySearchConflictAndCancel() throws Exception {
+        String search = "rooms?start=2030-05-21T09:00&end=2030-05-21T10:00&attendees=8"
+                + "&equipment=%E6%8A%95%E5%BD%B1%E4%BB%AA&recommend=true";
+        var rooms = expect(200, a, search, null).get("items");
+        assertEquals(2, rooms.size());
+        assertEquals(1, rooms.get(0).at("/room/id").asInt());
+        for (int id : List.of(3, 4, 5)) {
+            expect(400, a, "bookings", input(id, "21T09:00", "21T10:00"));
+        }
+        String request = input(1, "21T09:00", "21T10:00");
+        expect(400, a, "bookings", request.replace("{", "{\"userId\":2,"));
+        long id = expect(201, a, "bookings", request).get("id").asLong();
+        String path = "bookings/" + id;
+        expect(404, b, path, null);
+        expect(404, b, path + "/cancel", "");
+        expect(404, b, path + "/check-in", "");
+        expect(403, b, "admin/" + path + "/cancel", "{}");
+        var calendar = expect(200, b, "rooms/calendar?date=2030-05-21", null);
+        assertFalse(calendar.toString().contains("内部会议"));
+        assertEquals("OCCUPIED", calendar.at("/0/slots/2/state").asText());
+        for (String candidate : List.of(request, input(1, "21T09:30", "21T10:30"),
+                input(1, "21T08:30", "21T10:30"), input(1, "21T09:00", "21T09:30"))) {
+            var conflict = expect(409, b, "bookings", candidate);
+            assertEquals("TIME_CONFLICT", conflict.get("code").asText());
+            assertEquals(1, conflict.get("alternatives").size());
+            assertEquals(2, conflict.at("/alternatives/0/room/id").asInt());
+        }
+        expect(201, b, "bookings", input(1, "21T10:00", "21T10:30"));
+        expect(204, a, path + "/cancel", "");
+        expect(409, a, path + "/cancel", "");
+        expect(409, a, path + "/check-in", "");
+        var newId = expect(201, b, "bookings", request).get("id").asLong();
+        String adminPath = "admin/bookings/" + newId + "/cancel";
+        expect(400, admin, adminPath, "{}");
+        expect(204, admin, adminPath, "{\"reason\":\"设备检修\"}");
+        assertEquals("设备检修", expect(200, b, "bookings/" + newId, null).get("reason").asText());
+    }
+
+    @Test
+    void checkInAndRelease() throws Exception {
+        long first = expect(201, a, "bookings", input(1, "20T14:00", "20T16:00")).get("id").asLong();
+        long second = expect(201, b, "bookings", input(2, "20T14:00", "20T16:00")).get("id").asLong();
+        String path = "bookings/" + first;
+        at("13:49");
+        expect(409, a, path + "/check-in", "");
+        at("13:50");
+        expect(200, a, path + "/check-in", "");
+        expect(409, a, path + "/check-in", "");
+        expect(409, admin, "admin/" + path + "/cancel", "{\"reason\":\"检修\"}");
+        at("14:15");
+        expect(409, b, "bookings/" + second + "/check-in", "");
+        job.releaseDue();
+        job.releaseDue();
+        assertEquals("CHECKED_IN", expect(200, a, path, null).get("status").asText());
+        assertEquals("RELEASED", expect(200, b, "bookings/" + second, null).get("status").asText());
+        assertEquals(1, db.queryForObject("""
+                SELECT COUNT(*) FROM operation_logs WHERE action='RELEASE' AND target_id=? AND actor_id IS NULL
+                """, Integer.class, second));
+        expect(201, a, "bookings", input(2, "20T14:30", "20T16:00"));
+        at("16:00");
+        assertEquals(1, expect(200, a, "bookings?date=2030-05-20&status=ENDED", null).size());
+    }
+
+    @Test
+    void releaseAndLateCheckInRace() throws Exception {
+        var id = expect(201, a, "bookings", input(1, "20T08:00", "20T09:00")).get("id").asLong();
+        at("08:15");
+        var pool = Executors.newFixedThreadPool(3);
+        var ready = new CyclicBarrier(3);
+        try {
+            var signIn = pool.submit(() -> {
+                ready.await(5, TimeUnit.SECONDS);
+                return call(a, "bookings/" + id + "/check-in", "");
+            });
+            var releases = new ArrayList<Future<Void>>();
+            for (int i = 0; i < 2; i++) {
+                releases.add(pool.submit(() -> {
+                    ready.await(5, TimeUnit.SECONDS);
+                    job.releaseDue();
+                    return null;
+                }));
+            }
+            assertEquals(409, signIn.get(15, TimeUnit.SECONDS).statusCode());
+            for (var release : releases) release.get(15, TimeUnit.SECONDS);
+            var detail = expect(200, a, "bookings/" + id, null);
+            assertEquals("RELEASED", detail.get("status").asText());
+            assertTrue(detail.get("checkedInAt").isNull());
+            assertEquals(1, db.queryForObject("""
+                    SELECT COUNT(*) FROM operation_logs WHERE action='RELEASE' AND target_id=?
+                    """, Integer.class, id));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void thirtyConcurrentUsers() throws Exception {
+        var cookies = new ArrayList<String>();
+        for (int i = 3; i <= 32; i++) cookies.add(login(i));
+        var pool = Executors.newFixedThreadPool(30);
+        var ready = new CyclicBarrier(30);
+        var futures = new ArrayList<Future<HttpResponse<String>>>();
+        try {
+            for (var cookie : cookies) {
+                futures.add(pool.submit(() -> {
+                    ready.await(10, TimeUnit.SECONDS);
+                    return call(cookie, "bookings", input(1, "22T11:00", "22T12:00"));
+                }));
+            }
+            int created = 0, conflicts = 0;
+            for (var future : futures) {
+                var response = future.get(20, TimeUnit.SECONDS);
+                if (response.statusCode() == 201) created++;
+                else if (response.statusCode() == 409 && response.body().contains("TIME_CONFLICT")) conflicts++;
+                else fail("非预期响应 " + response.statusCode() + response.body());
+            }
+            assertEquals(1, created);
+            assertEquals(29, conflicts);
+            assertEquals(1, db.queryForObject("""
+                    SELECT COUNT(*) FROM bookings WHERE start_at='2030-05-22 11:00' AND room_id=1 AND status='BOOKED'
+                    """, Integer.class));
+            assertEquals("OCCUPIED", expect(200, a, "rooms/1?date=2030-05-22", null).at("/slots/6/state").asText());
+            // 另测非冲突负载。每个账号先查房再预订不同的半小时时段。
+            var normal = new ArrayList<Future<long[]>>();
+            for (int i = 0; i < cookies.size(); i++) {
+                String cookie = cookies.get(i);
+                String day = i < 28 ? "23T" : "24T";
+                LocalTime start = Rules.OPEN.plusMinutes(30L * (i % 28));
+                String from = day + start;
+                String to = day + start.plusMinutes(30);
+                normal.add(pool.submit(() -> {
+                    ready.await(10, TimeUnit.SECONDS);
+                    long t0 = System.nanoTime();
+                    expect(200, cookie, "rooms?start=2030-05-" + from + "&end=2030-05-" + to
+                            + "&attendees=8", null);
+                    long t1 = System.nanoTime();
+                    expect(201, cookie, "bookings", input(1, from, to));
+                    return new long[]{t1 - t0, System.nanoTime() - t1};
+                }));
+            }
+            long maxQuery = 0, maxCreate = 0;
+            for (var result : normal) {
+                var ns = result.get(30, TimeUnit.SECONDS);
+                maxQuery = Math.max(maxQuery, ns[0]);
+                maxCreate = Math.max(maxCreate, ns[1]);
+            }
+            System.out.printf("30 users, max search %.1f ms, max create %.1f ms%n",
+                    maxQuery / 1e6, maxCreate / 1e6);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+}
