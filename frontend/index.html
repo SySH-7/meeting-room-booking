@@ -7,7 +7,36 @@
     <link rel="icon" href="./assets/mark.svg" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
-  <body>
+  <body class="signed-out">
+    <section id="welcome" aria-label="登录会序">
+      <div class="login-art" aria-hidden="true"></div>
+      <div class="login-content">
+        <div class="brand"><img src="./assets/mark.svg" width="36" height="36" alt="" />会序</div>
+        <h1>登录会议室预订系统</h1>
+        <form id="sign-in" method="post">
+          <label
+            >账号<input
+              name="account"
+              autocomplete="username"
+              maxlength="64"
+              placeholder="请输入账号"
+              required
+          /></label>
+          <label
+            >密码<input
+              name="password"
+              autocomplete="current-password"
+              type="password"
+              maxlength="72"
+              placeholder="请输入密码"
+              required
+          /></label>
+          <p role="alert" class="error"></p>
+          <button class="primary full" disabled>登录</button>
+        </form>
+        <p class="muted">如需开通账号或重置密码，请联系管理员。</p>
+      </div>
+    </section>
     <header class="topbar">
       <div class="top-inner">
         <a class="brand" href="#rooms" aria-label="会序首页"
@@ -18,10 +47,10 @@
           <button data-do="mine"><span data-icon="calendar-check-2"></span>我的预订</button>
         </nav>
         <div class="account">
-          <button class="plain" data-do="help" aria-label="使用说明" title="使用说明">
+          <button class="plain" data-do="help" aria-label="预订说明" title="预订说明">
             <span data-icon="circle-help"></span>
           </button>
-          <span class="demo">本地演示</span>
+          <span class="demo"></span>
           <button id="identity" data-do="account"></button>
         </div>
       </div>

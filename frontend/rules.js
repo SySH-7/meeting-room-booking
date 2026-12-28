@@ -1,4 +1,4 @@
-// 仅供界面预览的建议值。正式联调以后端确认的业务时钟和规则为准。
+// 与后端 Rules.java 一致。真实记录的操作权限优先使用接口返回值。
 export const policy = { open: 480, close: 1320, step: 30, early: 10, late: 15 };
 export const features = ['投影仪', '白板', '视频会议', '显示屏', '无线网络', '麦克风'];
 export const statusNames = {
@@ -21,10 +21,12 @@ export const today = (now = Date.now()) => dayString(new Date(now + 8 * 3600000)
 export const overlaps = (a, b) => a.start < b.end && b.start < a.end;
 export const isActive = (b) => ['booked', 'checked'].includes(b.status);
 export const checkable = (b, now) =>
-  b.status === 'booked' &&
-  now >= stamp(b.day, b.start - policy.early) &&
-  now < stamp(b.day, b.start + policy.late);
-export const cancellable = (b, now) => b.status === 'booked' && now < stamp(b.day, b.start);
+  b.canCheckIn ??
+  (b.status === 'booked' &&
+    now >= stamp(b.day, b.start - policy.early) &&
+    now < stamp(b.day, b.start + policy.late));
+export const cancellable = (b, now) =>
+  b.canCancel ?? (b.status === 'booked' && now < stamp(b.day, b.start));
 export function reconcile(b, now) {
   if (b.status === 'booked' && now >= stamp(b.day, b.start + policy.late)) {
     return {
@@ -52,10 +54,14 @@ export function timeError({ day, start, end }, now) {
     !Number.isInteger(end)
   )
     return '请选择开放时间内连续的半小时时段';
-  if (stamp(day, start) < now) return '开始时间已过，请重新选择';
+  if (stamp(day, start) <= now) return '开始时间已过，请重新选择';
   return '';
 }
 export function available(room, range) {
+  if (room.states) {
+    for (let t = range.start; t < range.end; t += policy.step)
+      if (room.states.get(t) !== 'FREE') return false;
+  }
   return room.enabled && !room.busy.some((b) => overlaps(range, b));
 }
 export function eligible(room, criteria) {
@@ -64,6 +70,6 @@ export function eligible(room, criteria) {
 export function recommend(rooms, criteria) {
   return rooms
     .filter((r) => eligible(r, criteria) && available(r, criteria))
-    .sort((a, b) => a.capacity - b.capacity || (a.code || a.id).localeCompare(b.code || b.id))
+    .sort((a, b) => a.capacity - b.capacity || (a.roomNo ?? a.id).localeCompare(b.roomNo ?? b.id))
     .slice(0, 3);
 }

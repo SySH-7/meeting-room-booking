@@ -1,88 +1,152 @@
 import { time } from './rules.js';
 
 const statuses = {
-  BOOKED: 'booked', CHECKED_IN: 'checked', ENDED: 'ended', CANCELLED: 'cancelled', RELEASED: 'released',
+  BOOKED: 'booked',
+  CHECKED_IN: 'checked',
+  ENDED: 'ended',
+  CANCELLED: 'cancelled',
+  RELEASED: 'released',
 };
+const minutes = (iso) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
+// 接口使用没有时区后缀的北京时间，避免浏览器按本机时区解释。
+const instant = (iso) => (iso ? Date.parse(iso + '+08:00') : null);
+const period = (q) => ({
+  start: q.day + 'T' + time(q.start),
+  end: q.day + 'T' + time(q.end),
+  attendees: q.size || 1,
+});
 
-async function request(path, method = 'GET', payload) {
-  const headers = method === 'GET' ? {} : { 'X-Requested-With': 'XMLHttpRequest' };
-  if (payload !== undefined) headers['Content-Type'] = 'application/json';
-  const response = await fetch('/api/' + path, { method, headers, body: JSON.stringify(payload) });
-  if (response.ok) return response;
-  const problem = await response.json().catch(() => ({}));
-  const error = new Error(problem.message || '请求失败，请稍后重试');
-  error.code = response.status === 401 ? 'AUTH' : problem.code;
-  if (problem.code === 'TIME_CONFLICT') {
-    error.code = 'CONFLICT';
-    error.alternatives = (problem.alternatives || []).map((choice) => roomView(choice.room));
-  }
-  throw error;
+export function readRoom(room) {
+  return {
+    ...room,
+    id: String(room.id),
+    building: room.building || room.location,
+    photo: (Number(room.id) - 1) % 6,
+    busy: [],
+  };
 }
 
-const json = async (...args) => (await request(...args)).json();
-const minutes = (value) => Number(value.slice(11, 13)) * 60 + Number(value.slice(14, 16));
-const timestamp = (value) => value == null ? null : Date.parse(value + '+08:00');
-
-function roomView(room, slots = [], photo = 0) {
-  // 日历以半小时返回占用状态。合并相邻的占用格，沿用原来的连续时段显示。
-  const busy = [];
+export function readCalendar({ room, slots }) {
+  const result = readRoom(room);
+  result.states = new Map();
   for (const slot of slots) {
+    const start = minutes(slot.start),
+      end = minutes(slot.end);
+    result.states.set(start, slot.state);
     if (slot.state !== 'OCCUPIED') continue;
-    const start = minutes(slot.start), end = minutes(slot.end);
-    const last = busy.at(-1);
-    if (last?.end === start) last.end = end;
-    else busy.push({ start, end });
+    const previous = result.busy.at(-1);
+    if (previous?.end === start) previous.end = end;
+    else result.busy.push({ start, end });
+  }
+  return result;
+}
+
+export function readBooking(row) {
+  return {
+    id: String(row.id),
+    roomId: String(row.roomId),
+    title: row.subject,
+    size: row.attendees,
+    day: row.start.slice(0, 10),
+    start: minutes(row.start),
+    end: minutes(row.end),
+    status: statuses[row.status],
+    reason: row.reason,
+    checkedAt: instant(row.checkedInAt),
+    releasedAt: instant(row.releasedAt),
+    cancelledAt: instant(row.cancelledAt),
+    checkInOpensAt: instant(row.checkInOpensAt),
+    checkInDeadlineAt: instant(row.checkInDeadlineAt),
+    canCancel: row.canCancel === true,
+    canCheckIn: row.canCheckIn === true,
+  };
+}
+
+export function createApi(send = fetch) {
+  let offset = 0;
+  let hasBookingClock = false;
+  const now = () => Date.now() + offset;
+  async function request(path, method = 'GET', data) {
+    const headers = { Accept: 'application/json' };
+    if (method === 'POST') headers['X-Requested-With'] = 'XMLHttpRequest';
+    if (data) headers['Content-Type'] = 'application/json';
+    let response;
+    try {
+      response = await send('/api/' + path, {
+        method,
+        headers,
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: data ? JSON.stringify(data) : undefined,
+        signal: AbortSignal.timeout(12000),
+      });
+    } catch {
+      throw new Error(
+        method === 'GET' ? '连接服务失败，请稍后重试。' : '请求结果未知，请先刷新核对，再决定是否重试。',
+      );
+    }
+    const bookingTime = response.headers.get('X-Booking-Time');
+    if (bookingTime || !hasBookingClock) {
+      const serverTime = Date.parse(bookingTime || response.headers.get('date'));
+      if (Number.isFinite(serverTime)) {
+        offset = serverTime - Date.now();
+        hasBookingClock = Boolean(bookingTime);
+      }
+    }
+    if (response.status === 204) return;
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = new Error(body?.message || '服务暂不可用，请检查 Spring Boot 是否已启动。');
+      error.code = response.status === 401 && path !== 'auth/login' ? 'AUTH' : body?.code;
+      if (body?.code === 'TIME_CONFLICT') {
+        error.code = 'CONFLICT';
+        error.alternatives = (body.alternatives || []).map((item) => readRoom(item.room));
+      }
+      throw error;
+    }
+    if (body == null) throw new Error('接口未返回有效数据，请检查同源部署。');
+    return body;
+  }
+  async function search(criteria) {
+    const params = new URLSearchParams(period(criteria));
+    for (const item of criteria.needs) params.append('equipment', item);
+    return (await request('rooms?' + params)).items;
   }
   return {
-    id: String(room.id), code: room.roomNo, name: room.name, location: room.location,
-    building: room.building || '', floor: room.floor, capacity: room.capacity, equipment: room.equipment,
-    enabled: room.enabled, photo: photo % 6, busy,
-  };
-}
-
-function bookingView(booking) {
-  return {
-    id: String(booking.id), roomId: String(booking.roomId), title: booking.subject, size: booking.attendees,
-    day: booking.start.slice(0, 10), start: minutes(booking.start), end: minutes(booking.end),
-    status: statuses[booking.status], checkedAt: timestamp(booking.checkedInAt),
-    releasedAt: timestamp(booking.releasedAt), reason: booking.reason,
-    checkInOpensAt: timestamp(booking.checkInOpensAt), checkInDeadlineAt: timestamp(booking.checkInDeadlineAt),
-    canCancel: booking.canCancel, canCheckIn: booking.canCheckIn,
-  };
-}
-
-export const apiService = {
-  demo: false,
-  login: (username, password) => json('auth/login', 'POST', { username, password }),
-  async logout() {
-    try { await request('auth/logout', 'POST'); }
-    catch (error) { if (error.code !== 'AUTH') throw error; }
-  },
-  async snapshot(day) {
-    try {
-      const account = await json('auth/me');
-      const [calendar, mine] = await Promise.all([
-        request('rooms/calendar?' + new URLSearchParams({ date: day })), json('bookings'),
+    now,
+    login: (username, password) => request('auth/login', 'POST', { username, password }),
+    logout: () => request('auth/logout', 'POST'),
+    async snapshot(day, criteria = {}) {
+      const actor = await request('auth/me');
+      const filtered = criteria.start != null;
+      const [calendar, bookings, items] = await Promise.all([
+        request('rooms/calendar?date=' + encodeURIComponent(day)),
+        request('bookings'),
+        filtered ? search({ ...criteria, day }) : null,
       ]);
-      const rooms = (await calendar.json()).map(({ room, slots }, index) => roomView(room, slots, index));
+      const rooms = calendar.map(readCalendar);
+      if (items) {
+        const choices = new Map(items.map((item) => [String(item.room.id), item.reason]));
+        for (const room of rooms) {
+          room.matches = choices.has(room.id);
+          room.reason = choices.get(room.id);
+        }
+      }
       return {
-        now: Date.parse(calendar.headers.get('X-Booking-Time')) || Date.now(),
-        user: { id: String(account.id), name: account.displayName || account.username, role: account.role },
-        rooms, mine: mine.map(bookingView),
+        now: now(),
+        user: { ...actor, id: String(actor.id), name: actor.displayName || actor.username },
+        rooms,
+        mine: bookings.map(readBooking),
       };
-    } catch (error) {
-      if (error.code !== 'AUTH') throw error;
-      return { now: Date.now(), user: null, rooms: [], mine: [] };
-    }
-  },
-  async reserve(input) {
-    const at = (minutes) => input.day + 'T' + time(minutes) + ':00';
-    return bookingView(await json('bookings', 'POST', {
-      roomId: input.roomId, subject: input.title, attendees: input.size, equipment: input.needs,
-      start: at(input.start), end: at(input.end), requestId: input.requestId,
-    }));
-  },
-  async change(id, action) {
-    await request('bookings/' + encodeURIComponent(id) + (action === 'checkin' ? '/check-in' : '/cancel'), 'POST');
-  },
-};
+    },
+    async reserve(q) {
+      const body = { roomId: Number(q.roomId), subject: q.title, ...period(q), equipment: q.needs, requestId: q.requestId };
+      return readBooking(await request('bookings', 'POST', body));
+    },
+    change(id, action) {
+      const route = action === 'checkin' ? 'check-in' : 'cancel';
+      return request('bookings/' + encodeURIComponent(id) + '/' + route, 'POST');
+    },
+  };
+}
+export const apiService = createApi();
