@@ -33,6 +33,23 @@
 
 ## 版本更新历史（按时间倒序）
 
+### [V1.5] - 2026-12-31 10:40（北京时间）
+- **更新人**：郑镇烜（全栈新增信用积分与违约管理、演示口令简化与 V1.5 发布）
+- **分支 / 提交**：`main`，发布标签 [v1.5](https://github.com/SySH-7/meeting-room-booking/tree/v1.5)（保留 `v1.4` 回滚点 `7d0400e`）
+- **更新内容**：
+  - **新增：用户信用积分与违约管理（全栈闭环）**
+    - **数据库（九表）**：`sys_user` 新增 `credit_score`（0–100，默认 100），新增 `credit_log` 信用违约流水表；补充幂等升级脚本 [database/migration-v1.5-credit.sql](database/migration-v1.5-credit.sql)，`start.ps1` / `start.sh` 自动兼容 V1.4 老库平滑升级。
+    - **后端规则与接口**：在 `Rules.java`、`CreditService.java`、`CreditController.java`、`BookingService.java`、`ReleaseJob.java` 中落地完整规则——初始 100 分（0–100 区间），超时未签到自动释放 `-20` 分（`NO_SHOW`），开会前 30 分钟内本人取消 `-10` 分（`LATE_CANCEL`，管理员代取消不扣分），按时签到 `+5` 分（`CHECK_IN_REWARD`）；信用分低于 `60` 分服务端返回 HTTP `403 CREDIT_RESTRICTED` 拦截新预订；新增 `GET /api/credit/me`、`GET /api/admin/credits`、`GET /api/admin/users/{id}/credits`、`POST /api/admin/users/{id}/credit`（调分同时记入 `credit_log` 与 `operation_log` 的 `ADJUST_CREDIT`）。严格沿用 `账号 -> 房间 -> 预订` 加锁顺序防死锁。
+    - **用户端前端**：顶栏新增彩色信用积分徽章，点击弹窗展示信用分卡片、受限提醒、积分规则与个人变动/违约明细；预订表单低分预警；开会前 30 分钟内取消弹窗新增临近取消扣分提示；离线 `?demo=1` 同步支持信用积分逻辑。
+    - **管理后台前端**：新增「信用违约」独立导航页（按日期/用户/类型筛选全站违约记录并展示汇总卡片）；「用户管理」新增信用分徽章、违约次数、信用状态筛选及「信用管理」弹窗（支持一键恢复满分 100、解封至 60、±10 分快捷按钮、目标分与原因必填校验及个人历史流水）。
+  - **优化：简化预置演示账号密码**
+    - 将 `demo_admin`、`demo_alice`、`demo_bob` 三个预置演示账号口令统一简化为 `123456`（三个独立盐值 BCrypt 哈希，重跑 `demo.sql` 自动升级旧库口令）；同步将后台新建账号最短密码长度从 8 位放宽至 6 位（`AdminService.NewUser` 与 `admin-views.js`）。
+    - 为 `demo_bob` 预置 1 条对应昨天超时未签到记录的违约流水（初始信用 80 分），方便答辩直接演示违约记录与恢复流程。
+  - **打包与文档同步**：版本升至 `1.5.0`（`booking-1.5.0.jar`），同步更新 `pom.xml`、`start.ps1`、`start.sh`、`README.md`、`backend/README.md`、`frontend/README.md`、`database/README.md`。
+- **验证状态**：前端 `npm --prefix frontend test` **22/22** 全部通过（新增信用分级/临近取消与后台信用违约渲染测试）；后端 `mvn -f backend/pom.xml package` 构建 `booking-1.5.0.jar` 成功，单元测试 **7/7** 全部通过（新增 `RulesTest` 信用边界测试与 `MySqlApiTest.creditScoringViolationsAndAdminAdjust` 全链路集成测试）。
+
+---
+
 ### [V1.4] - 2026-12-28 15:40（北京时间）
 - **更新人**：游明伟（后端会话修复）、郑镇烜（补丁合入、全量回归验证与 V1.4 发布）
 - **分支 / 提交**：`main` 合并 `fix/session-revocation`（`e560479`、`8019bba`），发布标签 [v1.4](https://github.com/SySH-7/meeting-room-booking/tree/v1.4)

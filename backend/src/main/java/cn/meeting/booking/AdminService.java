@@ -18,7 +18,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class AdminService {
     record NewUser(@NotNull @Pattern(regexp="[A-Za-z0-9_.-]{1,64}") String username,
                    @NotBlank @Size(max=80) String displayName,
-                   @NotBlank @Size(min=8,max=72) String password,
+                   @NotBlank @Size(min=6,max=72) String password,
                    @NotNull @Pattern(regexp="USER|ADMIN") String role) {}
     record Access(@NotNull @Pattern(regexp="USER|ADMIN") String role, @NotNull Boolean enabled) {}
     record RoomInput(@NotNull @Pattern(regexp="[A-Za-z0-9_.-]{1,32}") String roomNo,

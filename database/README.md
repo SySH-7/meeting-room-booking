@@ -27,7 +27,7 @@ mysql -u root -p --default-character-set=utf8mb4 meeting_room_booking_demo < dat
 mysql -u root -p --default-character-set=utf8mb4 meeting_room_booking_demo < database/demo.sql
 ```
 
-演示库有 `demo_admin`、`demo_alice`、`demo_bob` 三个虚构账号，公开演示口令为 `mrb-demo-local`。V1.0 兼容带 `{bcrypt}` 前缀的哈希和后端早期使用的原始 BCrypt 哈希。正式库由管理人员准备账号及密码哈希。[Spring Security 密码存储格式](https://docs.spring.io/spring-security/reference/features/authentication/password-storage.html)
+演示库有 `demo_admin`、`demo_alice`、`demo_bob` 三个虚构账号，V1.5 公开演示口令已简化为 **`123456`**。V1.5 兼容带 `{bcrypt}` 前缀的哈希和后端早期使用的原始 BCrypt 哈希，并为 `demo_bob` 预置 1 条超时未签到违约流水（初始信用分 80 分）。正式库由管理人员准备账号及密码哈希。已有 V1.0–V1.4 库升级 V1.5 可重复安全执行 [migration-v1.5-credit.sql](migration-v1.5-credit.sql)。[Spring Security 密码存储格式](https://docs.spring.io/spring-security/reference/features/authentication/password-storage.html)
 
 首次导入以北京时间生成昨天和明天的预订。明天 14:00–16:00 的 `DEMO-10` 已预订，适合与空闲的 `DEMO-30` 一起演示 8 人且需要投影仪时的换房结果。昨天的三笔记录分别为已取消、已释放和已结束。重复导入沿用原有演示记录及日期。
 
@@ -35,12 +35,13 @@ mysql -u root -p --default-character-set=utf8mb4 meeting_room_booking_demo < dat
 
 | 表 | 主要字段与用途 | 功能 |
 | --- | --- | --- |
-| `sys_role`、`sys_user` | 用户通过 `role_id` 属于一个角色。`username` 唯一且大小写等价，`display_name` 用于显示，`enabled` 用于账号启停，`auth_version` 用于撤销旧会话。 | FR-01、02、08 |
+| `sys_role`、`sys_user` | 用户通过 `role_id` 属于一个角色。`username` 唯一且大小写等价，`display_name` 用于显示，`enabled` 用于账号启停，`auth_version` 用于撤销旧会话，`credit_score`（V1.5 新增，0–100 默认 100）用于信用积分与低分限订。 | FR-01、02、08、V1.5 |
 | `meeting_room` | `room_code` 是唯一房间编号，`name`、`location`、`capacity`、`enabled` 用于列表、详情和维护，`building` 和 `floor` 支持楼宇筛选和位置展示。 | FR-03、07、12、13 |
 | `equipment`、`room_equipment` | 设备字典以 `code` 标识类型。关联表以 `(room_id, equipment_id)` 为主键，记录各房间的设备及数量。 | FR-03、07、13 |
 | `booking` | `room_id`、`user_id` 关联房间和申请人。`id` 是预订编号，`request_key` 在同一用户下唯一。`subject`、`attendee_count`、计划起止时间和 `status` 用于查询和占用判断。签到窗口、实际签到、取消、释放时间、`cancelled_by` 和 `status_reason` 记录状态、操作者和原因。 | FR-04、05、06、09、12–16 |
 | `booking_equipment` | 保存每笔预订要求的设备类型。用 `(booking_id, equipment_id)` 主键去重，供重试校验和维护设备时查询受影响的预订。 | FR-04、07、13、14 |
 | `operation_log` | `actor_user_id` 关联操作者，空值表示系统任务。`target_type` 和 `target_id` 定位预订、房间等对象，另存动作、结果、原因和时间。 | FR-10 |
+| `credit_log`（V1.5 新增） | 记录每次信用积分变动与违约流水：`user_id`、`booking_id`、`operator_user_id`、`change_type`（`NO_SHOW`、`LATE_CANCEL`、`CHECK_IN_REWARD`、`ADMIN_ADJUST`）、`delta`、`balance_after`、`reason`、`occurred_at`。 | V1.5 信用违约 |
 
 有符号 `BIGINT` 对应 Java `Long`，`SMALLINT UNSIGNED` 的容量和人数用 Java 整数，`enabled` 对应布尔值，预订状态用字符串枚举。登录名、房间编号和设备代码用 ASCII，显示名和主题支持中文。账号和房间可停用，外键保护预订引用。账号禁用、改密或变更角色时需在同一条更新中将 `auth_version` 加一。
 

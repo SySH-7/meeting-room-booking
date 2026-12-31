@@ -426,4 +426,62 @@ class MySqlApiTest {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    void creditScoringViolationsAndAdminAdjust() throws Exception {
+        // 1. 支持 6 位简化密码创建用户并登录
+        String newUser = json.writeValueAsString(Map.of(
+                "username", "credit_tester", "displayName", "信用测试员", "password", "123456", "role", "USER"));
+        long uid = expect(201, admin, "admin/users", newUser).asLong();
+        var loginResp = call(null, "auth/login", "{\"username\":\"credit_tester\",\"password\":\"123456\"}");
+        assertEquals(200, loginResp.statusCode(), loginResp.body());
+        String cookie = loginResp.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+        assertEquals(100, json.readTree(loginResp.body()).get("creditScore").asInt());
+
+        // 2. 提前超过 30 分钟取消不扣分
+        at("08:00");
+        long b1 = expect(201, cookie, "bookings", input(1, "20T10:00", "20T11:00")).get("id").asLong();
+        expect(204, cookie, "bookings/" + b1 + "/cancel", "");
+        assertEquals(100, expect(200, cookie, "credit/me", null).get("creditScore").asInt());
+
+        // 3. 距开会 30 分钟内临近取消扣 10 分 (100 -> 90)
+        long b2 = expect(201, cookie, "bookings", input(1, "20T10:00", "20T11:00")).get("id").asLong();
+        at("09:35");
+        expect(204, cookie, "bookings/" + b2 + "/cancel", "");
+        var afterLate = expect(200, cookie, "credit/me", null);
+        assertEquals(90, afterLate.get("creditScore").asInt());
+        assertEquals(1, afterLate.get("violationCount").asInt());
+
+        // 4. 按时签到加 5 分 (90 -> 95)
+        long b3 = expect(201, cookie, "bookings", input(1, "20T11:00", "20T12:00")).get("id").asLong();
+        at("10:55");
+        expect(200, cookie, "bookings/" + b3 + "/check-in", "");
+        assertEquals(95, expect(200, cookie, "credit/me", null).get("creditScore").asInt());
+
+        // 5. 超时未签到自动释放扣 20 分 (95 -> 75)
+        at("12:00");
+        long b4 = expect(201, cookie, "bookings", input(1, "20T13:00", "20T14:00")).get("id").asLong();
+        at("13:16");
+        job.releaseDue();
+        var afterNoShow = expect(200, cookie, "credit/me", null);
+        assertEquals(75, afterNoShow.get("creditScore").asInt());
+        assertEquals(2, afterNoShow.get("violationCount").asInt());
+        assertEquals(b4, afterNoShow.at("/records/0/bookingId").asLong());
+        assertEquals("NO_SHOW", afterNoShow.at("/records/0/changeType").asText());
+
+        // 6. 管理员调低至 55 分触发 <60 分预订拦截，普通用户无权访问管理信用接口
+        expect(403, cookie, "admin/credits?from=2030-05-20&to=2030-05-20", null);
+        expect(200, admin, "admin/users/" + uid + "/credit",
+                "{\"targetScore\":55,\"reason\":\"测试信用受限拦截\"}");
+        var blocked = expect(403, cookie, "bookings", input(1, "20T15:00", "20T16:00"));
+        assertEquals("CREDIT_RESTRICTED", blocked.get("code").asText());
+        var adminLogs = expect(200, admin, "admin/credits?from=2030-05-20&to=2030-05-20&keyword=credit_tester", null);
+        assertTrue(adminLogs.size() >= 4);
+
+        // 7. 管理员恢复至 100 分后可重新正常预订
+        expect(200, admin, "admin/users/" + uid + "/credit",
+                "{\"targetScore\":100,\"reason\":\"核实恢复满分\"}");
+        long b5 = expect(201, cookie, "bookings", input(1, "20T15:00", "20T16:00")).get("id").asLong();
+        expect(204, cookie, "bookings/" + b5 + "/cancel", "");
+    }
 }

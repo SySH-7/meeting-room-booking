@@ -1,3 +1,4 @@
+// 这个文件把房间、预订和筛选条件拼成页面内容。画面上的按钮交给 app.js 处理。
 import {
   features,
   slots,
@@ -16,6 +17,7 @@ import {
   isActive,
 } from './rules.js';
 
+// 会议主题里可能有 < 或引号。先转义，浏览器就会把它们当普通文字显示。
 export const esc = (value) =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -42,6 +44,7 @@ export const photo = (r) =>
   `<span class="photo" style="--x:${(r.photo % 2) * 100}%;--y:${Math.floor(r.photo / 2) * 50}%" role="img" aria-label="${esc(r.name)}会议室示意图"></span>`;
 const location = (r) => esc(r.location || r.building || '未知位置') + (r.roomNo || r.id ? ' ' + esc(r.roomNo ?? r.id) : '');
 const roomName = (r) => esc(r.name) + (r.roomNo ? '' : '会议室');
+// 历史预订对应的房间可能已经查不到了。这时从预订记录里取房间名和位置，详情仍能打开。
 export const safeRoom = (s, b) =>
   s.rooms.find((r) => r.id === b.roomId) ?? {
     id: b.roomId,
@@ -67,6 +70,7 @@ const clockText = (ms) =>
     minute: '2-digit',
     hourCycle: 'h23',
   });
+// 先看现在能不能签到。还没开放时，只在当天临近签到的两小时内提醒用户。
 export function checkInHint(b, now) {
   if (b.status !== 'booked') return null;
   const opens = b.checkInOpensAt ?? stamp(b.day, b.start - policy.early);
@@ -80,6 +84,7 @@ export function checkInHint(b, now) {
   }
   return null;
 }
+// 把已经用来查房的条件做成小标签，点掉一个就只取消那一项。
 export function filterChips(s) {
   const chips = [];
   if (s.start != null && s.end != null)
@@ -101,6 +106,7 @@ const gearIcons = ['projector', 'presentation', 'video', 'monitor', 'wifi', 'mic
 export function monthView(month, day, now) {
   const first = month + '-01',
     last = shiftDay(first, 32).slice(0, 7) + '-01';
+  // 日历从周一开始排。月初前面空下的几格，用上个月的日期补齐。
   const begin = -(new Date(first).getUTCDay() + 6) % 7;
   let html = `<div class="line"><h2>${month.slice(0, 4)}年 ${+month.slice(-2)}月</h2><div>${button('prev-month', 'chevron-left', '上个月')}${button('next-month', 'chevron-right', '下个月')}</div></div><div class="month-grid">${[...'一二三四五六日'].map((w) => '<span>' + w + '</span>').join('')}`;
   const count = Math.ceil(((Date.parse(last) - Date.parse(first)) / 86400000 - begin) / 7) * 7;
@@ -137,9 +143,11 @@ export function toolbar(s) {
     <div id="active-filters"></div>
     <div id="results"></div>`;
 }
+// 列表和日历共用同一条时间轴。big 控制是否把连续占用的几格画成一整条。
 export function timeline(r, s, big = false) {
   if (!r.enabled) return '<div class="disabled-track">会议室已停用</div>';
   let focusable = true;
+  // 先从我的预订里找出自己的时段，点它能看详情。别人的会议只显示占用时间。
   const myBookings = (s.mine || []).filter(
     (b) => b.roomId === r.id && b.day === s.day && isActive(b),
   );
@@ -152,6 +160,7 @@ export function timeline(r, s, big = false) {
       const busy = !mine && busyAt(t);
       const hourEnd = idx % 2 === 1 && idx < slots.length - 1 ? ' hour-end' : '';
       if (big && mine) {
+        // 一场会只在第一格画一次，让它横跨后面的格子，避免把同一条记录画好几遍。
         if (mine.start !== t) return '';
         const count = Math.max(1, (mine.end - mine.start) / policy.step);
         return `<button type="button" data-do="record" data-id="${esc(mine.id)}" class="slot mine-slot group" style="grid-column:span ${count}" title="我的预订：${esc(mine.title)}（${time(mine.start)}–${time(mine.end)}）"><strong>${esc(mine.title)}</strong><small>${time(mine.start)}–${time(mine.end)}</small></button>`;
@@ -186,6 +195,7 @@ export function timeline(r, s, big = false) {
   if (s.day === today(s.now)) {
     const nowMin = (s.now - stamp(s.day, 0)) / 60000;
     if (nowMin >= policy.open && nowMin <= policy.close) {
+      // 比如今天开放 14 小时，已经过了 7 小时，表示当前时刻的线就画在正中间。
       const pct = ((nowMin - policy.open) / (policy.close - policy.open)) * 100;
       nowLine = `<span class="now-line" style="left:${pct.toFixed(2)}%" title="当前时间 ${time(Math.floor(nowMin))}" aria-hidden="true"></span>`;
     }
@@ -195,6 +205,7 @@ export function timeline(r, s, big = false) {
   ).concat(policy.close);
   return `<div class="timeline"><div class="track">${cells}${nowLine}</div><div class="ticks">${labels.map((t) => `<span style="left:${((t - policy.open) / (policy.close - policy.open)) * 100}%">${time(t)}</span>`).join('')}</div></div>`;
 }
+// 选了时段就看那一整段能不能订。没选时段时，今天显示的“空闲中”只代表此刻。
 export function roomStatus(r, s) {
   if (!r.enabled) return '<span class="state">已停用</span>';
   if (s.start != null) return '<span class="state ok">时段可订</span>';
@@ -239,6 +250,7 @@ function calendar(rooms, s) {
 }
 export const empty = (title, desc, act, label) =>
   `<section class="empty">${icon('calendar-x-2')}<h2>${title}</h2><p>${desc}</p><button class="outline" data-do="${act}">${label}</button></section>`;
+// 先按收藏、位置、关键词、人数和设备筛一遍。指定了时段还要核对后端结果和日历占用。
 export function results(s) {
   const rooms = s.rooms.filter(
     (r) =>
@@ -248,6 +260,7 @@ export function results(s) {
       eligible(r, s) &&
       (s.start == null || (r.matches !== false && available(r, s))),
   );
+  // 把推荐的房间放在最前面，其他符合条件的也保留。列表和日历用同一批结果。
   const picks = s.start == null ? [] : recommend(rooms, s);
   const sorted = picks.concat(rooms.filter((r) => !picks.includes(r)));
   const output =
@@ -273,6 +286,7 @@ export function details(r, s) {
     <p class="muted">开放时间 08:00–22:00，每半小时为一个时段。</p>
     <button class="primary full" data-do="book" data-id="${esc(r.id)}" ${!r.enabled || s.day < today(s.now) ? 'disabled' : ''}>${r.enabled && s.day >= today(s.now) ? '预订会议室' : '暂不可预订'}</button>`;
 }
+// 同一笔预订能点哪些按钮，由当前状态和操作权限决定。点下去后服务端还会再检查。
 export function recordActions(b, now) {
   const action = (name, title, style) =>
     `<button data-do="${name}" data-id="${esc(b.id)}" class="${style}">${title}</button>`;
@@ -289,8 +303,10 @@ export function recordStatus(b) {
 export function records(s) {
   const byDay = s.mine.filter((b) => !s.recDay || s.recDay === b.day);
   const filtered = byDay.filter((b) => !s.recStatus || s.recStatus === b.status);
+  // 有效预订排在前面，最近要开的会先显示。已结束、取消和释放的记录按时间从新到旧排。
   const order = (b) => stamp(b.day, b.start) * (isActive(b) ? 1 : -1);
   filtered.sort((a, b) => Number(isActive(b)) - Number(isActive(a)) || order(a) - order(b));
+  // 各状态的笔数按选中的日期统计。切到“已取消”时，别的标签仍然显示各自的总数。
   const counts = { '': byDay.length };
   for (const k of Object.keys(statusNames)) counts[k] = 0;
   for (const b of byDay) counts[b.status] = (counts[b.status] || 0) + 1;

@@ -7,6 +7,7 @@
     <link rel="icon" href="./assets/mark.svg" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
+  <!-- 先显示登录页，等 app.js 确认登录状态后再显示房间和个人记录。 -->
   <body class="signed-out">
     <section id="welcome" aria-label="登录会序">
       <div class="login-art">
@@ -76,12 +77,14 @@
           <button class="plain" data-do="help" aria-label="预订说明" title="预订说明">
             <span data-icon="circle-help"></span>
           </button>
+          <button id="credit-pill" class="credit-pill" data-do="credit" hidden title="查看信用积分与违约记录"></button>
           <span class="demo"></span>
           <button id="identity" data-do="account"></button>
         </div>
       </div>
     </header>
     <div class="shell">
+      <!-- 左侧负责选日期、时段、人数和设备。提交筛选条件后，右侧更新查房结果。 -->
       <aside id="side" aria-label="筛选会议室">
         <div id="month"></div>
         <form id="filters">
@@ -119,8 +122,10 @@
           <button class="primary find" type="submit"><span data-icon="search"></span>查找会议室</button>
         </form>
       </aside>
+      <!-- app.js 根据当前页面，把会议室列表、日历或我的预订放进这里。 -->
       <main id="main" tabindex="-1"></main>
     </div>
+    <!-- panel 放房间详情和预订表单，popup 用来弹出取消确认等小窗口。 -->
     <dialog id="panel" aria-labelledby="panelTitle"></dialog>
     <dialog id="popup" aria-labelledby="popupTitle"></dialog>
     <div id="toast" role="status"></div>

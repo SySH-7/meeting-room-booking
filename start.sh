@@ -37,6 +37,8 @@ if ! $skip_init; then
     printf '%s\n' 'CREATE DATABASE IF NOT EXISTS meeting_room_booking_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;' 'USE meeting_room_booking_demo;'
     cat database/schema.sql
     printf '\n'
+    cat database/migration-v1.5-credit.sql
+    printf '\n'
     cat database/demo.sql
     printf '\n'
   } | mysql --no-defaults --protocol=TCP --host=127.0.0.1 --port=3306 --user="$init_user" --password --default-character-set=utf8mb4 --batch
@@ -56,4 +58,4 @@ printf '\n'
 echo "Starting http://127.0.0.1:8080/ (Ctrl+C to stop)."
 DB_URL='jdbc:mysql://127.0.0.1:3306/meeting_room_booking_demo?connectionTimeZone=UTC&characterEncoding=UTF-8' \
 DB_USER="$app_user" DB_PASSWORD="$app_password" \
-java -jar backend/target/booking-1.4.0.jar --server.address=127.0.0.1
+java -jar backend/target/booking-1.5.0.jar --server.address=127.0.0.1

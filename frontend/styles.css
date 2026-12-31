@@ -1,3 +1,4 @@
+/* 把常用颜色和尺寸放在一起，列表、日历和弹窗能共用同一套样式。 */
 :root {
   --ink: oklch(25% 0.017 257);
   --text: oklch(36% 0.018 257);
@@ -290,6 +291,7 @@ nav button[aria-current='page']::after {
   background: var(--tint);
   color: var(--strong);
 }
+/* 左边给筛选栏留出固定宽度，其余空间给右边的房间列表或日历。 */
 .shell {
   display: grid;
   grid-template-columns: var(--sidebar) minmax(0, 1fr);
@@ -759,6 +761,7 @@ main {
   min-width: 0;
   align-self: end;
 }
+/* 08:00 到 22:00 每半小时一格，共 28 格。这里的列数要和 rules.js 生成的时段数一致。 */
 .track {
   position: relative;
   display: grid;
@@ -868,6 +871,7 @@ main {
   filter: grayscale(0.85);
   opacity: 0.75;
 }
+/* 小屏幕上让日历自己左右滚动，保留每格的宽度，避免整个页面被撑宽。 */
 .calendar-wrap {
   overflow: auto;
   margin-top: 20px;
@@ -1281,6 +1285,7 @@ dd {
   width: 15px;
   height: 15px;
 }
+/* 抢订失败时，把原因和换房提示放在原表单里，用户还能对照刚才填写的内容。 */
 .conflict-banner {
   display: flex;
   align-items: flex-start;
@@ -2112,4 +2117,203 @@ dd {
 }
 @media (max-width: 375px) {
   nav:has(#admin-link:not([hidden])) button, #admin-link:not([hidden]) { font-size: .9rem; gap: 3px; }
+}
+
+/* 用户信用积分徽章、信用明细弹窗与临近取消提示 */
+.credit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  transition: filter 0.15s, transform 0.15s;
+}
+.credit-pill .icon {
+  width: 14px;
+  height: 14px;
+}
+.credit-pill:hover {
+  filter: brightness(0.96);
+  transform: translateY(-1px);
+}
+.credit-pill.good,
+.credit-badge.good {
+  color: var(--green);
+  background: oklch(96% 0.035 166);
+  border-color: oklch(86% 0.06 166);
+}
+.credit-pill.warn,
+.credit-badge.warn {
+  color: oklch(48% 0.12 65);
+  background: oklch(96% 0.04 78);
+  border-color: oklch(85% 0.08 75);
+}
+.credit-pill.restricted,
+.credit-badge.restricted {
+  color: var(--error);
+  background: var(--tint);
+  border-color: oklch(82% 0.09 28);
+}
+.credit-mini {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  margin: 10px 0 14px;
+  font-size: 0.92rem;
+}
+.credit-mini.restricted {
+  border-color: oklch(82% 0.09 28);
+  background: var(--tint);
+}
+.credit-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  margin-bottom: 16px;
+}
+.credit-card.good {
+  background: linear-gradient(135deg, oklch(97.5% 0.022 166), var(--bg));
+  border-color: oklch(88% 0.05 166);
+}
+.credit-card.warn {
+  background: linear-gradient(135deg, oklch(97.5% 0.028 78), var(--bg));
+  border-color: oklch(87% 0.07 75);
+}
+.credit-card.restricted {
+  background: linear-gradient(135deg, oklch(96.5% 0.032 28), var(--bg));
+  border-color: oklch(84% 0.08 28);
+}
+.credit-score-main {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.credit-score-main strong {
+  font-size: 2.3rem;
+  line-height: 1;
+  font-weight: 700;
+}
+.credit-score-main small {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.credit-score-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.credit-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.credit-rules {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+}
+.credit-rules h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+.credit-rules ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+.credit-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.credit-list li {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 11px 14px;
+  background: var(--bg);
+}
+.credit-item-head,
+.credit-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.credit-item-reason {
+  margin: 6px 0;
+  font-size: 0.92rem;
+  color: var(--text);
+}
+.credit-item-meta {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.credit-delta {
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+.credit-delta.pos {
+  color: var(--green);
+}
+.credit-delta.neg {
+  color: var(--error);
+}
+.credit-delta.zero {
+  color: var(--muted);
+}
+.late-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin: 10px 0;
+  background: oklch(96% 0.04 78);
+  border: 1px solid oklch(85% 0.08 75);
+  color: oklch(40% 0.11 58);
+  font-size: 0.9rem;
+}
+.late-warn .icon {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+@media (max-width: 720px) {
+  .credit-pill {
+    padding: 0 8px;
+    font-size: 0.78rem;
+  }
+  .credit-pill .icon {
+    display: none;
+  }
 }

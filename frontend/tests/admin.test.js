@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApi } from '../api-service.js';
-import { dashboard, listing, filters, detail, editor } from '../admin-views.js';
+import { dashboard, listing, filters, detail, editor, creditEditor } from '../admin-views.js';
 
 test('管理端共享会话，PUT 带写请求头，保留 401 和 403 供页面跳转', async () => {
   const api = createApi(async (path, init) => {
@@ -39,4 +39,22 @@ test('详情只在后端允许时显示代取消，延迟释放不产生负时�
   assert.match(detail({booking}), /0 分钟/);
   assert.doesNotMatch(detail({booking}), /name="reason"|<b>测试/);
   assert.match(detail({booking:{...booking,canCancel:true}}), /name="reason"/);
+});
+
+test('用户管理与信用违约页展示信用分、违约次数及调分弹窗并转义输入', () => {
+  const userHtml = listing('users', [
+    { id: 2, username: 'demo_bob', displayName: '用户乙', role: 'USER', enabled: true, creditScore: 55, violationCount: 2 },
+  ]);
+  assert.match(userHtml, /55 分 · 受限/);
+  assert.match(userHtml, /2 次/);
+  assert.match(userHtml, /data-action="credit"/);
+  const creditHtml = listing('credits', [
+    { userId: 2, username: 'demo_bob', displayName: '用户乙', changeType: 'NO_SHOW', delta: -20, balanceAfter: 80, bookingId: 3, reason: '<script>x</script>', occurredAt: '2030-05-20T14:15:00' },
+  ]);
+  assert.match(creditHtml, /超时未签到/);
+  assert.match(creditHtml, /-20 分/);
+  assert.doesNotMatch(creditHtml, /<script>/);
+  const modalHtml = creditEditor({ displayName: '用户乙', username: 'demo_bob', creditScore: 55, violationCount: 2, threshold: 60, records: [] });
+  assert.match(modalHtml, /恢复满分 100/);
+  assert.match(modalHtml, /name="targetScore"/);
 });

@@ -46,8 +46,9 @@ try {
         try {
             $header = "CREATE DATABASE IF NOT EXISTS meeting_room_booking_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`nUSE meeting_room_booking_demo;`n"
             $schema = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'database/schema.sql'))
+            $migrate = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'database/migration-v1.5-credit.sql'))
             $demo = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'database/demo.sql'))
-            [IO.File]::WriteAllText($tempSql, ($header + $schema + "`n" + $demo + "`n"), [Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText($tempSql, ($header + $schema + "`n" + $migrate + "`n" + $demo + "`n"), [Text.UTF8Encoding]::new($false))
             $mysqlArguments = @(
                 '--no-defaults', '--protocol=TCP', '--host=127.0.0.1',
                 '--port=3306', ('--user="{0}"' -f $initUser),
@@ -77,7 +78,7 @@ try {
     $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', $password).Password
     $password.Dispose()
     Write-Host 'Starting http://127.0.0.1:8080/ (Ctrl+C to stop).'
-    Invoke-Checked $java @('-jar', 'backend/target/booking-1.4.0.jar', '--server.address=127.0.0.1') 'Application stopped with an error'
+    Invoke-Checked $java @('-jar', 'backend/target/booking-1.5.0.jar', '--server.address=127.0.0.1') 'Application stopped with an error'
 } catch {
     Write-Host ("ERROR: " + $_.Exception.Message) -ForegroundColor Red
     $exitCode = 1

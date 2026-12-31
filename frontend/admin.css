@@ -109,3 +109,48 @@ tr:hover td { background: var(--soft); }
   #tools svg, .metrics svg:last-child { display: none; }
   #query input[type=date] { font-size: 12px; }
 }
+
+/* 信用积分与违约管理 */
+.row-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.credit-badge {
+  display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid transparent;
+}
+.credit-badge.good { color: var(--green); background: oklch(96% 0.035 166); border-color: oklch(86% 0.06 166); }
+.credit-badge.warn { color: oklch(48% 0.12 65); background: oklch(96% 0.04 78); border-color: oklch(85% 0.08 75); }
+.credit-badge.restricted { color: var(--error); background: var(--tint); border-color: oklch(82% 0.09 28); }
+.delta-pos { color: var(--green); font-weight: 650; }
+.delta-neg { color: var(--error); font-weight: 650; }
+.credit-summary-strip {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+  margin-bottom: 16px;
+}
+.credit-summary-strip > div {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
+  padding: 14px 18px; display: flex; flex-direction: column; gap: 6px;
+}
+.credit-summary-strip span { font-size: 13px; color: var(--muted); }
+.credit-summary-strip strong { font-size: 24px; font-weight: 650; }
+.credit-summary-strip small { display: inline; font-size: 13px; }
+.credit-user-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 14px; border-radius: 10px; background: var(--soft); border: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.credit-user-head h3 { margin: 0; font-size: 16px; }
+.credit-presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.credit-presets button { height: 32px; padding: 0 10px; font-size: 12px; }
+.credit-subhead { margin: 18px 0 8px; font-size: 14px; color: var(--muted); }
+.credit-history {
+  list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px;
+  max-height: 240px; overflow: auto;
+}
+.credit-history li {
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; background: var(--soft);
+  font-size: 13px;
+}
+.credit-history li > div { display: flex; justify-content: space-between; gap: 8px; }
+.credit-history p { margin: 4px 0; color: var(--text); }
+@media (max-width: 620px) {
+  .credit-summary-strip { grid-template-columns: 1fr; }
+}

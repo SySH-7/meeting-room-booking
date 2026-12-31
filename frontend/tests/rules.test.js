@@ -11,6 +11,8 @@ import {
   cancellable,
   reconcile,
   isActive,
+  isLateCancel,
+  creditLevel,
 } from '../rules.js';
 
 const day = '2026-12-31';
@@ -104,4 +106,13 @@ test('已签到持续占用直至结束，已取消不可恢复', () => {
   const cancelled = { ...booking, status: 'cancelled' };
   assert.equal(reconcile(cancelled, clock(960)), cancelled);
   assert.equal(checkable(cancelled, clock(840)), false);
+});
+test('信用分分级与开会前 30 分钟临近取消判定准确', () => {
+  assert.equal(isLateCancel(booking, clock(810) - 1), false);
+  assert.equal(isLateCancel(booking, clock(810)), true);
+  assert.equal(isLateCancel(booking, clock(840) - 1), true);
+  assert.equal(isLateCancel(booking, clock(840)), false);
+  assert.equal(creditLevel(100), 'good');
+  assert.equal(creditLevel(75), 'warn');
+  assert.equal(creditLevel(59), 'restricted');
 });

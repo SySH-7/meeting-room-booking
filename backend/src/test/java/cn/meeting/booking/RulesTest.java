@@ -47,4 +47,18 @@ class RulesTest {
             assertEquals(state == Status.CHECKED_IN ? Status.ENDED : state, Rules.display(state, start, start));
         }
     }
+
+    @Test
+    void creditScoringBoundariesAndLateCancelWindow() {
+        assertFalse(Rules.isLateCancel(start, start.minusMinutes(31)));
+        assertTrue(Rules.isLateCancel(start, start.minusMinutes(30)));
+        assertTrue(Rules.isLateCancel(start, start.minusSeconds(1)));
+        assertFalse(Rules.isLateCancel(start, start));
+        assertFalse(Rules.canBookWithCredit(59));
+        assertTrue(Rules.canBookWithCredit(60));
+        assertTrue(Rules.canBookWithCredit(100));
+        assertEquals(80, Rules.applyCredit(100, Rules.PENALTY_NO_SHOW));
+        assertEquals(0, Rules.applyCredit(10, Rules.PENALTY_NO_SHOW));
+        assertEquals(100, Rules.applyCredit(98, Rules.REWARD_CHECK_IN));
+    }
 }

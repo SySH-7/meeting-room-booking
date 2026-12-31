@@ -2,12 +2,30 @@ import { esc, icon, button } from './views.js';
 
 export const pages = {
   stats: ['统计看板', 'layout-grid'], bookings: ['全部预订', 'calendar-days'],
-  rooms: ['会议室管理', 'door-open'], users: ['用户管理', 'users-round'], logs: ['操作日志', 'list'],
+  rooms: ['会议室管理', 'door-open'], users: ['用户管理', 'users-round'],
+  credits: ['信用违约', 'circle-alert'], logs: ['操作日志', 'list'],
 };
 const actions = {
   CREATE: '提交预订', CANCEL: '本人取消', ADMIN_CANCEL: '管理员代取消', CHECK_IN: '签到',
   RELEASE: '超时释放', COMPLETE: '会议结束', CREATE_ROOM: '新增会议室', UPDATE_ROOM: '修改会议室',
-  CREATE_USER: '创建账号', UPDATE_USER: '调整账号',
+  CREATE_USER: '创建账号', UPDATE_USER: '调整账号', ADJUST_CREDIT: '调整信用分',
+};
+const creditTypes = {
+  NO_SHOW: '超时未签到 (-20)',
+  LATE_CANCEL: '临近取消 (-10)',
+  CHECK_IN_REWARD: '按时签到 (+5)',
+  ADMIN_ADJUST: '管理员调整',
+};
+const creditTypeShort = {
+  NO_SHOW: '超时未签到',
+  LATE_CANCEL: '临近取消',
+  CHECK_IN_REWARD: '按时签到奖励',
+  ADMIN_ADJUST: '管理员调整',
+};
+const creditBadge = (score = 100) => {
+  const level = score < 60 ? 'restricted' : score < 80 ? 'warn' : 'good';
+  const label = score < 60 ? `${score} 分 · 受限` : `${score} 分`;
+  return `<span class="credit-badge ${level}">${esc(label)}</span>`;
 };
 const statuses = { BOOKED: '已预订', CHECKED_IN: '已签到', CANCELLED: '已取消', RELEASED: '已释放', ENDED: '已结束' };
 const roles = { USER: '普通用户', ADMIN: '管理员' };
@@ -23,7 +41,7 @@ const field = (name, label, value, attrs = '') =>
   `<label>${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
 
 export function filters(page, q, rooms = []) {
-  const dates = field('from', page === 'logs' ? '操作开始日期' : '会议开始日期', q.from, 'type="date" required')
+  const dates = field('from', ['logs', 'credits'].includes(page) ? '操作开始日期' : '会议开始日期', q.from, 'type="date" required')
     + field('to', '截止日期', q.to, 'type="date" required');
   const room = `<label>会议室<select name="roomId"><option value="">全部会议室</option>
     ${rooms.map(r => option(r.id, r.roomNo + ' · ' + r.name, q.roomId)).join('')}</select></label>`;
@@ -31,6 +49,10 @@ export function filters(page, q, rooms = []) {
   if (page === 'logs') {
     fields = dates + `<label>操作类型<select name="action">${options({ '': '全部操作', ...actions }, q.action)}</select></label>`
       + field('bookingId', '预订编号', q.bookingId, 'type="number" min="1" placeholder="输入编号"');
+  } else if (page === 'credits') {
+    fields = dates
+      + field('keyword', '用户', q.keyword, 'placeholder="账号或姓名"')
+      + `<label>变动类型<select name="changeType">${options({ '': '全部类型', ...creditTypes }, q.changeType)}</select></label>`;
   } else if (page === 'stats' || page === 'bookings') {
     fields = dates + room;
     if (page === 'bookings') fields += field('applicant', '申请人', q.applicant, 'placeholder="账号或姓名"')
@@ -38,6 +60,9 @@ export function filters(page, q, rooms = []) {
   } else {
     fields = field('keyword', page === 'rooms' ? '编号、名称或位置' : '登录名或显示名', q.keyword, 'type="search"')
       + `<label>状态<select name="enabled">${options({ '': '全部状态', true: '已启用', false: '已停用' }, q.enabled)}</select></label>`;
+    if (page === 'users') {
+      fields += `<label>信用状态<select name="credit">${options({ '': '全部信用', restricted: '受限 (<60 分)', normal: '正常 (≥60 分)' }, q.credit)}</select></label>`;
+    }
   }
   return `<form id="query">${fields}<button class="primary">${icon('search')}查询</button>
     <button class="outline" type="button" data-action="reset">重置</button></form>`;
@@ -85,9 +110,39 @@ export function listing(page, rows) {
     `<b>${esc(r.name)}</b><small>${esc(r.roomNo)}</small>`, esc(r.location), r.capacity + ' 人',
     esc(r.equipment.join('、') || '—'), enabled(r), edit(r.id),
   ]));
-  if (page === 'users') return table(['登录名', '显示名', '角色', '状态', '操作'], rows.map(u => [
-    esc(u.username), esc(u.displayName), roles[u.role], enabled(u), edit(u.id),
+  if (page === 'users') return table(['登录名', '显示名', '角色', '信用分', '违约次数', '状态', '操作'], rows.map(u => [
+    esc(u.username), esc(u.displayName), roles[u.role],
+    creditBadge(u.creditScore ?? 100),
+    u.violationCount > 0 ? `<span class="delta-neg">${u.violationCount} 次</span>` : '0 次',
+    enabled(u),
+    `<div class="row-btns">${edit(u.id)}<button class="outline" data-action="credit" data-id="${u.id}">信用管理</button></div>`,
   ]));
+  if (page === 'credits') {
+    const noShowCount = rows.filter(r => r.changeType === 'NO_SHOW').length;
+    const lateCancelCount = rows.filter(r => r.changeType === 'LATE_CANCEL').length;
+    const adjustCount = rows.filter(r => r.changeType === 'ADMIN_ADJUST').length;
+    const strip = `<div class="credit-summary-strip">
+      <div><span>超时未签到违约</span><strong>${noShowCount} <small>条</small></strong></div>
+      <div><span>临近取消违约</span><strong>${lateCancelCount} <small>条</small></strong></div>
+      <div><span>管理员手动调分</span><strong>${adjustCount} <small>条</small></strong></div>
+    </div>`;
+    return strip + table(['发生时间', '用户', '变动类型', '分值变化', '变动后', '关联预订', '操作人', '原因说明', '操作'], rows.map(r => {
+      const sign = r.delta > 0 ? '+' : '';
+      const cls = r.delta > 0 ? 'delta-pos' : r.delta < 0 ? 'delta-neg' : '';
+      const tone = r.changeType === 'CHECK_IN_REWARD' ? 'ok' : r.changeType === 'ADMIN_ADJUST' ? 'used' : 'failed';
+      return [
+        format(r.occurredAt),
+        `${esc(r.displayName)}<small>${esc(r.username)}</small>`,
+        badge(creditTypeShort[r.changeType] ?? r.changeType, tone),
+        `<span class="${cls}">${sign}${r.delta} 分</span>`,
+        creditBadge(r.balanceAfter),
+        r.bookingId ? '#' + r.bookingId : '—',
+        esc(r.operator ?? '系统自动'),
+        esc(r.reason || '—'),
+        `<button class="outline" data-action="credit" data-id="${r.userId}">调整积分</button>`,
+      ];
+    }));
+  }
   if (page === 'logs') return table(['操作时间', '操作者', '操作类型', '对象', '结果', '说明'], rows.map(e => [
     format(e.time), esc(e.actor ?? '系统任务'), esc(actions[e.action] ?? e.action),
     esc(types[e.targetType] ?? e.targetType) + (e.targetId ? ' #' + e.targetId : ''),
@@ -106,7 +161,7 @@ export function editor(page, row, catalog) {
       <p>调整角色或状态后，该账号需要重新登录。</p>` :
       field('username', '登录名', '', 'required pattern="[A-Za-z0-9_.\\-]{1,64}" placeholder="字母、数字、点、下划线或短横线" autocomplete="off"')
       + field('displayName', '显示名', '', 'required maxlength="80"')
-      + field('password', '初始密码', '', 'type="password" required minlength="8" maxlength="72" autocomplete="new-password" placeholder="至少 8 个字符，最多 72 字节"');
+      + field('password', '初始密码', '', 'type="password" required minlength="6" maxlength="72" autocomplete="new-password" placeholder="至少 6 个字符，最多 72 字节"');
     return identity + `<label>角色<select name="role">${options(roles, row.role)}</select></label>`;
   }
   const selected = catalog.assignments[row.id] || [];
@@ -133,6 +188,37 @@ export function detail({booking: b, username, displayName, cancelledBy}) {
   return `<h3>${esc(b.subject)}</h3><dl>${info.filter(([,v]) => v).map(([k,v]) =>
     `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`
     + (b.canCancel ? field('reason', '代取消原因', '', 'required maxlength="255" placeholder="填写后将向申请人展示"') : '');
+}
+
+export function creditEditor(summary) {
+  const score = summary.creditScore ?? 100;
+  const presets = [
+    [100, '恢复满分 100'],
+    [60, '恢复至门槛 60'],
+    [Math.max(0, score - 10), '扣 10 分'],
+    [Math.min(100, score + 10), '加 10 分'],
+  ];
+  const history = summary.records?.length
+    ? `<ul class="credit-history">${summary.records.slice(0, 20).map(r => {
+        const sign = r.delta > 0 ? '+' : '';
+        const cls = r.delta > 0 ? 'delta-pos' : r.delta < 0 ? 'delta-neg' : '';
+        return `<li><div><b>${esc(creditTypeShort[r.changeType] ?? r.changeType)}</b><span class="${cls}">${sign}${r.delta} 分（余 ${r.balanceAfter} 分）</span></div>
+          <p>${esc(r.reason)}${r.bookingId ? ' · 预订 #' + r.bookingId : ''}</p>
+          <small>${format(r.occurredAt)}${r.operator ? ' · 管理员 ' + esc(r.operator) : ' · 系统'}</small></li>`;
+      }).join('')}</ul>`
+    : '<p class="muted">暂无信用变动与违约记录。</p>';
+  return `<div class="credit-user-head">
+      <div><h3>${esc(summary.displayName)} · ${esc(summary.username)}</h3>
+      <small>累计违约 ${summary.violationCount ?? 0} 次 · 低于 ${summary.threshold ?? 60} 分禁止新预订</small></div>
+      ${creditBadge(score)}
+    </div>
+    <div class="credit-presets">${presets.map(([val, label]) =>
+      `<button type="button" class="outline" data-preset-score="${val}">${esc(label)}</button>`
+    ).join('')}</div>
+    ${field('targetScore', '目标信用分（0–100）', String(score), 'type="number" min="0" max="100" required')}
+    ${field('reason', '调整原因', '', 'required maxlength="255" placeholder="例如：已核实特殊情况，恢复信用分"')}
+    <h4 class="credit-subhead">最近信用与违约流水</h4>
+    ${history}`;
 }
 
 export function dialog(title, content, submit) {

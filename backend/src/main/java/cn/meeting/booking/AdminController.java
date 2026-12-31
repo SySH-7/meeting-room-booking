@@ -25,7 +25,8 @@ class AdminController {
         this.service = service;
     }
 
-    record User(long id, String username, String displayName, String role, boolean enabled) {}
+    record User(long id, String username, String displayName, String role, boolean enabled,
+                int creditScore, long violationCount) {}
     record Device(long id, String name) {}
     record Catalog(List<RoomService.Room> rooms, List<Device> devices, Map<Long, List<Long>> assignments) {}
     record Entry(BookingQueries.Detail booking, String username, String displayName, String cancelledBy) {}
@@ -36,10 +37,12 @@ class AdminController {
     @GetMapping("/users")
     List<User> users() {
         return db.query("""
-                SELECT u.id, u.username, u.display_name, r.code, u.enabled
+                SELECT u.id, u.username, u.display_name, r.code, u.enabled, u.credit_score,
+                       (SELECT COUNT(*) FROM credit_log c
+                        WHERE c.user_id=u.id AND c.change_type IN ('NO_SHOW','LATE_CANCEL')) AS violations
                 FROM sys_user u JOIN sys_role r ON r.id=u.role_id ORDER BY u.id
                 """, (rs, i) -> new User(rs.getLong(1), rs.getString(2), rs.getString(3),
-                rs.getString(4), rs.getBoolean(5)));
+                rs.getString(4), rs.getBoolean(5), rs.getInt(6), rs.getLong(7)));
     }
 
     @PostMapping("/users")

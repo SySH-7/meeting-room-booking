@@ -5,13 +5,15 @@ START TRANSACTION;
 SET @demo_user_role = (SELECT id FROM sys_role WHERE code = 'USER');
 SET @demo_admin_role = (SELECT id FROM sys_role WHERE code = 'ADMIN');
 
--- 这些哈希仅对应说明文档中的公开演示口令，分别使用不同的盐。
+-- 这些哈希仅对应说明文档中的公开演示口令（123456），分别使用不同的盐。
 INSERT INTO sys_user (role_id, username, display_name, password_hash)
 VALUES
-    (@demo_admin_role, 'demo_admin', '演示管理员', '{bcrypt}$2y$10$Rhd0mBfJEERO0WUa89D67us0gJVqhN7/FWNyghA/ylcyYjgoqNV4a'),
-    (@demo_user_role, 'demo_alice', '演示用户甲', '{bcrypt}$2y$10$LQVCG6YN2tp4inll81uf8uo1Z6915Y9E0ytmkcxjh3GdkffuE8tKC'),
-    (@demo_user_role, 'demo_bob', '演示用户乙', '{bcrypt}$2y$10$BL8XoBrn8cgXkP4FKSMPgO1FUbhFUxaOubZYjU7cykkMFHaWVNnfu')
-ON DUPLICATE KEY UPDATE id = sys_user.id;
+    (@demo_admin_role, 'demo_admin', '演示管理员', '{bcrypt}$2a$10$SZIox0n7qT1Otla.InL4ReEEygcXxZcsEST4sphfiSARDYIckEXpq'),
+    (@demo_user_role, 'demo_alice', '演示用户甲', '{bcrypt}$2a$10$dG/boRECUtdf.38eOuwVQ.uyaU6VbdIXItsQ1lXbFvu7UaDrTYp.e'),
+    (@demo_user_role, 'demo_bob', '演示用户乙', '{bcrypt}$2a$10$V2/QEnXDx8Gxb4d7S762Gu6Qgo4S3sapACXQoAMbz82Ye2Z69YL8u')
+ON DUPLICATE KEY UPDATE
+    password_hash = VALUES(password_hash),
+    auth_version = auth_version + 1;
 
 INSERT INTO meeting_room (room_code, name, location, building, floor, capacity, enabled)
 VALUES
@@ -104,5 +106,27 @@ WHERE NOT EXISTS (
     FROM operation_log AS l
     WHERE l.target_type = 'BOOKING' AND l.target_id = e.id AND l.action IN (e.action, e.old_action) AND l.result = 'SUCCESS'
 );
+
+-- 为演示用户乙的超时未签到演示记录补齐对应违约扣分流水（幂等，仅首次导入写入）。
+SET @demo_bob_released_id = (
+    SELECT id FROM booking WHERE user_id = @demo_bob AND request_key = 'demo-released' LIMIT 1
+);
+SET @demo_bob_released_at = (
+    SELECT released_at FROM booking WHERE id = @demo_bob_released_id
+);
+
+UPDATE sys_user
+SET credit_score = 80
+WHERE id = @demo_bob
+  AND @demo_bob_released_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM credit_log WHERE user_id = @demo_bob);
+
+INSERT INTO credit_log (user_id, booking_id, operator_user_id, change_type, delta, balance_after, reason, occurred_at)
+SELECT @demo_bob, @demo_bob_released_id, NULL, 'NO_SHOW', -20, 80, '超时未签到自动释放（演示记录）', @demo_bob_released_at
+FROM DUAL
+WHERE @demo_bob_released_id IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM credit_log WHERE user_id = @demo_bob AND booking_id = @demo_bob_released_id AND change_type = 'NO_SHOW'
+  );
 
 COMMIT;

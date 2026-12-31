@@ -14,7 +14,8 @@ class Accounts {
     private record Credential(Actor actor, String hash) {}
 
     private static final RowMapper<Actor> ACTOR = (rs, n) -> new Actor(rs.getLong("id"),
-            rs.getString("username"), rs.getString("display_name"), rs.getString("code"), rs.getLong("auth_version"));
+            rs.getString("username"), rs.getString("display_name"), rs.getString("code"),
+            rs.getLong("auth_version"), rs.getInt("credit_score"));
 
     private final JdbcTemplate db;
     private final BCryptPasswordEncoder encoder;
@@ -26,7 +27,7 @@ class Accounts {
 
     Login login(String username, String password) {
         var user = db.query("""
-                SELECT u.id, u.username, u.display_name, r.code, u.auth_version, u.password_hash
+                SELECT u.id, u.username, u.display_name, r.code, u.auth_version, u.credit_score, u.password_hash
                 FROM sys_user u JOIN sys_role r ON r.id=u.role_id
                 WHERE u.username=? AND u.enabled=1
                 """, (rs, n) -> new Credential(ACTOR.mapRow(rs, n), rs.getString("password_hash")), username)
@@ -47,7 +48,7 @@ class Accounts {
 
     Actor resolve(SessionUser user) {
         return db.query("""
-                SELECT u.id, u.username, u.display_name, r.code, u.auth_version
+                SELECT u.id, u.username, u.display_name, r.code, u.auth_version, u.credit_score
                 FROM sys_user u JOIN sys_role r ON r.id=u.role_id
                 WHERE u.id=? AND u.enabled=1 AND u.auth_version=?
                 """, ACTOR,

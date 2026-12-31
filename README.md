@@ -1,6 +1,6 @@
 # 会序 · 基于 Spring Boot 的会议室预订系统
 
-会序是三人协作开发的会议室预订系统。当前版本 **V1.4** 用 Spring Boot 3.5 同源提供用户端、管理后台和 API，数据保存在 MySQL 8 的八张业务表中。用户可以按人数和设备查房、查看日历、预订、冲突换房和签到。系统自动释放超时未签到的时段。管理员可以维护会议室和账号、代取消预订、追溯操作日志，并从统计看板查看对应明细。
+会序是三人协作开发的会议室预订系统。当前版本 **V1.5** 用 Spring Boot 3.5 同源提供用户端、管理后台和 API，数据保存在 MySQL 8 的九张业务表中（原八表 + V1.5 信用违约流水表 `credit_log`）。用户可以按人数和设备查房、查看日历、预订、冲突换房、签到并查看个人信用积分与违约明细。系统自动释放超时未签到的时段并执行信用积分奖惩与低分限订。管理员可以维护会议室和账号、代取消预订、管理用户信用与违约记录、追溯操作日志，并从统计看板查看对应明细。
 
 [更新日志](CHANGELOG.md) · [V1.3 验收与回滚](docs/v1.3-admin.md)
 
@@ -34,7 +34,7 @@ Windows 也可在文件资源管理器双击 `start.bat`。该入口使用系统
 
 密码不会写入仓库，也不会成为命令行参数。脚本重复初始化保留已有演示数据，不会删除库或历史预订。已有早期八表库若缺少 V1.0 字段，先按[数据库说明](database/README.md)执行增量迁移。
 
-已有 V1.2 / V1.3 演示库可直接升级。维护过会议室编号或设备后，后续启动建议跳过初始化，以免重新补入演示脚本预设的房间或设备关系。
+已有 V1.2–V1.4 演示库可直接执行 `start.bat` / `start.sh` 自动平滑升级（内置 `database/migration-v1.5-credit.sql` 增量迁移，并将三个演示账号口令统一简化为 `123456`）。维护过会议室编号或设备后，后续启动建议跳过初始化，以免重新补入演示脚本预设的房间或设备关系。
 
 - Windows CMD：`start.bat -SkipInit`；PowerShell：`.\start.bat -SkipInit`
 - macOS / Linux：`bash start.sh --skip-init`
@@ -50,6 +50,7 @@ Windows 也可在文件资源管理器双击 `start.bat`。该入口使用系统
 ```sh
 mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS meeting_room_booking_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 mysql -u root -p --default-character-set=utf8mb4 meeting_room_booking_demo -e "source database/schema.sql"
+mysql -u root -p --default-character-set=utf8mb4 meeting_room_booking_demo -e "source database/migration-v1.5-credit.sql"
 mysql -u root -p --default-character-set=utf8mb4 meeting_room_booking_demo -e "source database/demo.sql"
 ```
 
@@ -61,7 +62,7 @@ printf 'MySQL 用户：'; read -r DB_USER
 printf 'MySQL 密码：'; read -rs DB_PASSWORD; printf '\n'
 export DB_USER DB_PASSWORD
 mvn -f backend/pom.xml clean package
-java -jar backend/target/booking-1.4.0.jar --server.address=127.0.0.1
+java -jar backend/target/booking-1.5.0.jar --server.address=127.0.0.1
 ```
 
 Windows PowerShell 5.1 / 7:
@@ -73,24 +74,25 @@ $password = Read-Host 'MySQL 密码' -AsSecureString
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', $password).Password
 $password.Dispose()
 mvn -f backend/pom.xml clean package
-java -jar backend/target/booking-1.4.0.jar --server.address=127.0.0.1
+java -jar backend/target/booking-1.5.0.jar --server.address=127.0.0.1
 Remove-Item Env:DB_PASSWORD -ErrorAction SilentlyContinue
 ```
 
 正式库初始化及已有数据库的升级方式见[数据库说明](database/README.md)，后端接口及自动化测试见[后端说明](backend/README.md)。
 
-## 体验预订
+## 体验预订与信用积分
 
-1. 用 `demo_alice` 或 `demo_bob` 登录，演示口令均为 `mrb-demo-local`。管理员演示账号为 `demo_admin`，使用同一演示口令。
-2. 切到明天，筛选 8 人和投影仪，查看空闲房间与推荐结果。明天 14:00–16:00 的 `DEMO-10` 已有预订，`DEMO-30` 可用于对照。选择空闲时段，填写主题并确认。
-3. 在「我的预订」查看编号和状态。开始前可取消，签到窗口内可签到。要体验抢订和换房，用普通窗口与无痕窗口分别登录两个账号，先打开同一房间的空闲时段，再先后提交。
+1. 用 `demo_alice` 或 `demo_bob` 登录，演示口令已统一简化为 **`123456`**。管理员演示账号为 `demo_admin`，使用同一演示口令 `123456`。
+2. 登录后顶栏可直接看到当前信用积分徽章（`demo_alice` 100 分、`demo_bob` 80 分含 1 条超时未签到演示违约），点击可查看完整信用规则与个人违约流水：初始 100 分、超时未签到 -20 分、开会前 30 分钟内临近取消 -10 分、按时签到 +5 分、低于 60 分限制发起新预订。
+3. 切到明天，筛选 8 人和投影仪，查看空闲房间与推荐结果。明天 14:00–16:00 的 `DEMO-10` 已有预订，`DEMO-30` 可用于对照。选择空闲时段，填写主题并确认。
+4. 在「我的预订」查看编号和状态。开始前可取消（不足 30 分钟会弹出临近取消扣分预警），签到窗口内可签到。要体验抢订和换房，用普通窗口与无痕窗口分别登录两个账号，先打开同一房间的空闲时段，再先后提交。
 
 ## 体验管理后台
 
-用 `demo_admin` 登录，演示口令为 `mrb-demo-local`。点击顶栏「管理后台」或同源打开 [管理后台](http://127.0.0.1:8080/admin.html)。普通用户和离线预览没有管理入口。
+用 `demo_admin` 登录，演示口令为 **`123456`**。点击顶栏「管理后台」或同源打开 [管理后台](http://127.0.0.1:8080/admin.html)。普通用户和离线预览没有管理入口。
 
 1. 在「统计看板」选日期和房间，点击「查询」。首次初始化后默认范围包含 4 笔预订、1 笔取消、1 笔未签到释放和 105 分钟释放时长。点击数字或图中的会议室查看明细。
-2. 在「会议室管理」新增房间并勾选设备，在「用户管理」创建账号。另开无痕窗口以新账号登录并预订。
+2. 在「会议室管理」新增房间并勾选设备，在「用户管理」查看每个用户的信用分、违约次数并创建账号（密码最少 6 位）。点击「信用管理」或切换到「信用违约」标签，可筛选全站违约流水并一键恢复/调整用户积分（同步记入操作日志）。
 3. 在「全部预订」按申请人查找刚才的记录，进入详情填写原因并确认代取消。回到用户端刷新「我的预订」，核对原因。在「操作日志」按操作日期和预订编号追溯。
 
 ## 开发与验收

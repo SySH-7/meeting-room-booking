@@ -1,7 +1,7 @@
 import { apiService as api } from './api-service.js';
 import { today, shiftDay } from './rules.js';
 import { icon } from './views.js';
-import { pages, filters, dashboard, listing, editor, detail, dialog } from './admin-views.js';
+import { pages, filters, dashboard, listing, editor, detail, creditEditor, dialog } from './admin-views.js';
 
 const $ = selector => document.querySelector(selector);
 const panel = $('#panel');
@@ -52,7 +52,7 @@ async function load(success = '') {
     const params = new URLSearchParams(Object.entries(q).filter(([,v]) => v !== ''));
     const [data, rooms] = await Promise.all([
       page === 'rooms' ? null : api.admin(page === 'users' ? page : page + '?' + params),
-      ['logs','users'].includes(page) ? null : api.admin('rooms'),
+      ['logs','users','credits'].includes(page) ? null : api.admin('rooms'),
     ]);
     if (request !== version) return;
     catalog = rooms;
@@ -67,7 +67,10 @@ async function load(success = '') {
       const term = q.keyword?.trim().toLowerCase() || '';
       rows = rows.filter(row => {
         const values = page === 'rooms' ? [row.roomNo,row.name,row.location,row.building] : [row.username,row.displayName];
+        const creditOk = page !== 'users' || !q.credit
+          || (q.credit === 'restricted' ? (row.creditScore ?? 100) < 60 : (row.creditScore ?? 100) >= 60);
         return (!q.enabled || String(row.enabled) === q.enabled)
+          && creditOk
           && values.some(value => value?.toLowerCase().includes(term));
       });
       $('#tools').insertAdjacentHTML('beforeend',
@@ -77,7 +80,49 @@ async function load(success = '') {
     notice([success, '共 ' + rows.length + ' 条记录'].filter(Boolean).join(' · '));
   } catch (error) {
     if (request !== version) return;
-    if (catalog || page === 'logs' || page === 'users') $('#filters').innerHTML = filters(page, q, catalog?.rooms);
+    if (catalog || ['logs', 'users', 'credits'].includes(page)) $('#filters').innerHTML = filters(page, q, catalog?.rooms);
+    notice(errorMessage(error), true);
+  }
+}
+
+async function openCreditPanel(userId) {
+  const current = page;
+  panel.innerHTML = dialog('信用积分与违约管理', '<p class="muted">正在加载用户信用明细…</p>');
+  panel.showModal();
+  panel.scrollTop = 0;
+  try {
+    const summary = await api.admin('users/' + userId + '/credits');
+    if (page !== current || !panel.open) return;
+    panel.innerHTML = dialog('信用积分与违约管理', creditEditor(summary), '保存信用调整');
+    const form = panel.querySelector('form');
+    form.onclick = e => {
+      const preset = e.target.closest('[data-preset-score]');
+      if (!preset) return;
+      form.elements.targetScore.value = preset.dataset.presetScore;
+      form.elements.reason.focus();
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const save = form.querySelector('[type=submit]');
+      if (!save || save.disabled) return;
+      const fields = new FormData(form);
+      const input = {
+        targetScore: Number(fields.get('targetScore')),
+        reason: String(fields.get('reason') || '').trim(),
+      };
+      save.disabled = true;
+      save.textContent = '提交中…';
+      try {
+        await api.admin('users/' + userId + '/credit', 'POST', input);
+        if (page === current && panel.contains(form)) await load('已调整用户信用分');
+      } catch (error) {
+        form.querySelector('.error').textContent = errorMessage(error);
+        save.disabled = false;
+        save.textContent = '保存信用调整';
+      }
+    };
+  } catch (error) {
+    panel.close();
     notice(errorMessage(error), true);
   }
 }
@@ -152,6 +197,7 @@ $('#content').onclick = event => {
     if (room) queries.bookings.roomId = room;
     return navigate('bookings');
   }
+  if (action === 'credit') return openCreditPanel(Number(id));
   openPanel(Number(id));
 };
 panel.onclick = event => {
